@@ -46,7 +46,9 @@ enum class AppViewMode {
     /** Teams: AI members and their chats (docs/teams), kept once opened */
     TEAMS,
     /** Mission Queue: the Omega kernel queue (decrees, trust-tier approvals, proof receipts), kept once opened */
-    MISSIONS
+    MISSIONS,
+    /** Ego Browser: real Termux Chromium 159 over CDP (OkHttp WebSocket screencast, not WebView), shared with agents */
+    EGO_BROWSER
 } 
 
 class MainActivity : ComponentActivity() {
@@ -233,6 +235,7 @@ class MainActivity : ComponentActivity() {
                     "RUN" -> AppViewMode.RUN
                     "TEAMS" -> AppViewMode.TEAMS
                     "MISSIONS" -> AppViewMode.MISSIONS
+                    "EGO_BROWSER" -> AppViewMode.EGO_BROWSER
                     "NETWORK" -> if (ai.antigem.data.netcap.NetcapFeature.isActive(this@MainActivity)) AppViewMode.NETWORK else AppViewMode.CHAT
                     else -> AppViewMode.CHAT
                 }
@@ -296,6 +299,11 @@ class MainActivity : ComponentActivity() {
                         "MISSIONS" -> {
                             previousViewMode = currentViewMode
                             currentViewMode = AppViewMode.MISSIONS
+                        }
+
+                        "EGO_BROWSER" -> {
+                            previousViewMode = currentViewMode
+                            currentViewMode = AppViewMode.EGO_BROWSER
                         }
 
                         "NETWORK" -> if (ai.antigem.data.netcap.NetcapFeature.isActive(this@MainActivity)) {
@@ -985,6 +993,36 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
 
+                                // Ego Browser (real Termux Chromium 159 over CDP, not WebView): composed once opened, then kept
+                                var hasEverOpenedEgo by remember { mutableStateOf(false) }
+                                if (currentViewMode == AppViewMode.EGO_BROWSER) hasEverOpenedEgo = true
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .graphicsLayer {
+                                            val isVisible = currentViewMode == AppViewMode.EGO_BROWSER
+                                            alpha = if (isVisible) 1f else 0f
+                                            translationX = if (isVisible) 0f else 20000f
+                                        }
+                                        .pageSnapshotSource(AppViewMode.EGO_BROWSER, pageOverviewInUse)
+                                        .hiddenWhileOffscreen(currentViewMode == AppViewMode.EGO_BROWSER && !showPageOverview)
+                                ) {
+                                    if (hasEverOpenedEgo) {
+                                        ai.antigem.ui.ego.EgoBrowserScreen(
+                                            isVisible = currentViewMode == AppViewMode.EGO_BROWSER,
+                                            onClose = {
+                                                currentViewMode =
+                                                    if (previousViewMode == AppViewMode.EGO_BROWSER) AppViewMode.CHAT else previousViewMode
+                                            },
+                                            onHandOffToChat = { text ->
+                                                ai.antigem.data.run.RunPanel.chatHandoff.value = text
+                                                previousViewMode = currentViewMode
+                                                currentViewMode = AppViewMode.CHAT
+                                            }
+                                        )
+                                    }
+                                }
+
                                 // Private Space (passwords, keys, private notes): composed only while it is the page shown, so nothing of
                                 // it exists off screen, and never pictured for the page overview (PageSnapshots skips it)
                                 if (currentViewMode == AppViewMode.PRIVATE_SPACE) {
@@ -1072,6 +1110,7 @@ class MainActivity : ComponentActivity() {
                                         "network" -> AppViewMode.NETWORK
                                         "teams" -> AppViewMode.TEAMS
                                         "missions" -> AppViewMode.MISSIONS
+                                        "ego" -> AppViewMode.EGO_BROWSER
                                         else -> null
                                     }
                                     when {
@@ -1164,6 +1203,10 @@ class MainActivity : ComponentActivity() {
                                     onNavigateToMissions = {
                                         previousViewMode = currentViewMode
                                         currentViewMode = AppViewMode.MISSIONS
+                                    },
+                                    onNavigateToEgo = {
+                                        previousViewMode = currentViewMode
+                                        currentViewMode = AppViewMode.EGO_BROWSER
                                     },
                                     onNavigateBack = switcherNavigateBack,
                                     onPositionSaved = { x, y ->

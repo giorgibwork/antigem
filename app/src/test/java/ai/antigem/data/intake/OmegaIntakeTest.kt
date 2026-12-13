@@ -1,6 +1,12 @@
 package ai.antigem.data.intake
 
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.double
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -479,5 +485,74 @@ class OmegaIntakeTest {
             listOf("esc", "rej"),
             OmegaMissionBoard.filterMissions(board, MissionFilter.FAILED).map { it.id }
         )
+    }
+
+    // (g) EgoCdpProtocol
+
+    @Test fun egoNormalizeUrlHandlesBlankSchemesDomainsAndSearch() {
+        assertEquals("about:blank", EgoCdpProtocol.normalizeUrl("   "))
+        assertEquals("about:blank", EgoCdpProtocol.normalizeUrl("about:blank"))
+        assertEquals("https://github.com/login", EgoCdpProtocol.normalizeUrl("https://github.com/login"))
+        assertEquals("https://x.com/home", EgoCdpProtocol.normalizeUrl("x.com/home"))
+        assertEquals("https://duckduckgo.com/?q=micro1+apply", EgoCdpProtocol.normalizeUrl("micro1 apply"))
+    }
+
+    @Test fun egoParseTargetsFiltersPagesOnlyAndGuardsMalformedJson() {
+        val raw = """
+            [
+              {"id":"p1","type":"page","title":"GitHub","url":"https://github.com","webSocketDebuggerUrl":"ws://127.0.0.1:19333/devtools/page/p1"},
+              {"id":"w1","type":"service_worker","title":"SW","url":"https://github.com/sw.js","webSocketDebuggerUrl":"ws://127.0.0.1:19333/devtools/page/w1"},
+              {"id":"p2","type":"page","title":"Missing WS","url":"https://example.com"},
+              {"id":"p3","type":"page","title":"X","url":"https://x.com","webSocketDebuggerUrl":"ws://127.0.0.1:19333/devtools/page/p3"}
+            ]
+        """.trimIndent()
+        val tabs = EgoCdpProtocol.parseTargetsJson(raw)
+        assertEquals(listOf("p1", "p3"), tabs.map { it.id })
+        assertEquals("GitHub", tabs[0].title)
+        assertTrue(EgoCdpProtocol.parseTargetsJson("").isEmpty())
+        assertTrue(EgoCdpProtocol.parseTargetsJson("not json").isEmpty())
+    }
+
+    @Test fun egoParseVersionBrowserExtractsBrowserSafely() {
+        assertEquals(
+            "Chrome/159.0.8154.58",
+            EgoCdpProtocol.parseVersionBrowser("""{"Browser":"Chrome/159.0.8154.58","Protocol-Version":"1.3"}""")
+        )
+        assertNull(EgoCdpProtocol.parseVersionBrowser(""))
+        assertNull(EgoCdpProtocol.parseVersionBrowser("{bad"))
+    }
+
+    @Test fun egoMapTouchToViewportMapsProportionallyAndGuardsZero() {
+        assertEquals(ViewportPoint(0, 0), EgoCdpProtocol.mapTouchToViewport(50f, 50f, 0f, 100f, 412, 780))
+        assertEquals(ViewportPoint(206, 390), EgoCdpProtocol.mapTouchToViewport(500f, 1000f, 1000f, 2000f, 412, 780))
+        assertEquals(ViewportPoint(411, 779), EgoCdpProtocol.mapTouchToViewport(1200f, 2400f, 1000f, 2000f, 412, 780))
+    }
+
+    @Test fun egoCdpCommandBuildersEmitValidJsonRpc() {
+        val start = Json.parseToJsonElement(EgoCdpProtocol.buildStartScreencastCommand(7, 412, 780, 70)).jsonObject
+        assertEquals(7, start["id"]?.jsonPrimitive?.intOrNull)
+        assertEquals("Page.startScreencast", start["method"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("jpeg", start["params"]?.jsonObject?.get("format")?.jsonPrimitive?.contentOrNull)
+
+        val ack = Json.parseToJsonElement(EgoCdpProtocol.buildScreencastAckCommand(8, 42)).jsonObject
+        assertEquals("Page.screencastFrameAck", ack["method"]?.jsonPrimitive?.contentOrNull)
+        assertEquals(42, ack["params"]?.jsonObject?.get("sessionId")?.jsonPrimitive?.intOrNull)
+
+        val wheel = Json.parseToJsonElement(
+            EgoCdpProtocol.buildMouseEventCommand(9, "mouseWheel", 100, 200, "none", 0, deltaY = 120.5)
+        ).jsonObject
+        assertEquals("Input.dispatchMouseEvent", wheel["method"]?.jsonPrimitive?.contentOrNull)
+        assertEquals(120.5, wheel["params"]?.jsonObject?.get("deltaY")?.jsonPrimitive?.double ?: 0.0, 0.001)
+
+        val text = Json.parseToJsonElement(EgoCdpProtocol.buildInsertTextCommand(10, "hello@example.com")).jsonObject
+        assertEquals("Input.insertText", text["method"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("hello@example.com", text["params"]?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull)
+    }
+
+    @Test fun egoBuildChromiumLaunchCommandQuotesProfileAndSetsFlags() {
+        val cmd = EgoCdpProtocol.buildChromiumLaunchCommand("/data/user/0/ai.antidev/files/home", 19333)
+        assertTrue(cmd.contains("--remote-debugging-port=19333"))
+        assertTrue(cmd.contains("--disable-blink-features=AutomationControlled"))
+        assertTrue(cmd.contains("--user-data-dir='/data/user/0/ai.antidev/files/home/.agent-browser-profile'"))
     }
 }

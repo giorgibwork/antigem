@@ -283,6 +283,7 @@ private fun overviewPage(id: String): OverviewPage? = when (id.lowercase()) {
     "network" -> OverviewPage("network", AppViewMode.NETWORK, L.netcap.ui.title, Icons.Outlined.SwapVert)
     "teams" -> OverviewPage("teams", AppViewMode.TEAMS, L.common.teams, Icons.Outlined.Groups)
     "missions" -> OverviewPage("missions", AppViewMode.MISSIONS, "Missions", Icons.Outlined.CheckCircle)
+    "ego" -> OverviewPage("ego", AppViewMode.EGO_BROWSER, "Ego Browser", Icons.Outlined.Language)
     else -> null
 }
 

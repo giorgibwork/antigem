@@ -145,6 +145,7 @@ fun FloatingSwitcherWidget(
     onNavigateToNetwork: () -> Unit = {},
     onNavigateToTeams: () -> Unit = {},
     onNavigateToMissions: () -> Unit = {},
+    onNavigateToEgo: () -> Unit = {},
     onNavigateBack: () -> Unit = {},
     onPositionSaved: (Float, Float) -> Unit,
     onOrientationChange: (String) -> Unit = {},
@@ -220,6 +221,7 @@ fun FloatingSwitcherWidget(
             "network" -> onNavigateToNetwork()
             "teams" -> onNavigateToTeams()
             "missions" -> onNavigateToMissions()
+            "ego" -> onNavigateToEgo()
         }
     }
     // The gesture handler lives in a long-running pointerInput(Unit); always call the latest callback.
@@ -452,6 +454,7 @@ fun FloatingSwitcherWidget(
                     "network" -> currentViewMode == AppViewMode.NETWORK
                     "teams" -> currentViewMode == AppViewMode.TEAMS
                     "missions" -> currentViewMode == AppViewMode.MISSIONS
+                    "ego" -> currentViewMode == AppViewMode.EGO_BROWSER
                     else -> false
                 }
                 val iconVector: ImageVector = when (id) {
@@ -466,6 +469,7 @@ fun FloatingSwitcherWidget(
                     "network" -> Icons.Outlined.SwapVert
                     "teams" -> Icons.Outlined.Groups
                     "missions" -> Icons.Outlined.CheckCircle
+                    "ego" -> Icons.Outlined.Language
                     else -> Icons.Outlined.ChatBubbleOutline
                 }
                 val contentDesc = when (id) {
@@ -480,6 +484,7 @@ fun FloatingSwitcherWidget(
                     "network" -> L.netcap.ui.title
                     "teams" -> L.common.teams
                     "missions" -> "Missions"
+                    "ego" -> "Ego Browser"
                     else -> itemId
                 }
                 FloatingSwitcherItemButton(
