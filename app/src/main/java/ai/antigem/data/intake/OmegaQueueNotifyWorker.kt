@@ -38,8 +38,11 @@ class OmegaQueueNotifyWorker(appContext: Context, params: WorkerParameters) : Co
             return Result.success()
         }
         ensureChannel()
+        val openIntent = Intent(applicationContext, MainActivity::class.java).apply {
+            putExtra("omega_open_missions", true)
+        }
         val open = PendingIntent.getActivity(
-            applicationContext, 1, Intent(applicationContext, MainActivity::class.java),
+            applicationContext, 1, openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val title = if (digest.queuedTotal == 1) "1 mission queued" else "${digest.queuedTotal} missions queued"

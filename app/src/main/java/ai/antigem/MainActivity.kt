@@ -44,7 +44,9 @@ enum class AppViewMode {
     /** The Network Interceptor: capture apps' traffic, inspect, edit and resend (kept once opened, like Run) */
     NETWORK,
     /** Teams: AI members and their chats (docs/teams), kept once opened */
-    TEAMS
+    TEAMS,
+    /** Mission Queue: the Omega kernel queue (decrees, trust-tier approvals, proof receipts), kept once opened */
+    MISSIONS
 } 
 
 class MainActivity : ComponentActivity() {
@@ -163,6 +165,8 @@ class MainActivity : ComponentActivity() {
         handleVoiceCallIntent(intent)
         // the capture notification's tap: the Network page (also on a cold start, through the first page shown)
         if (ai.antigem.ui.netcap.NetFloating.handleIntent(intent)) chatViewModel.requestViewMode("NETWORK")
+        // the mission queue notification's tap: the Mission Queue page (also on a cold start, through the first page shown)
+        if (intent?.getBooleanExtra("omega_open_missions", false) == true) chatViewModel.requestViewMode("MISSIONS")
         // Home-screen shortcuts and widgets: the chat / page / script they asked for (not again when recreated); the
         // chat list they show is kept up to date from here on
         if (savedInstanceState == null) ai.antigem.data.homescreen.HomeRouter.handle(this, chatViewModel, intent)
@@ -228,6 +232,7 @@ class MainActivity : ComponentActivity() {
                     "FILES" -> AppViewMode.FILES
                     "RUN" -> AppViewMode.RUN
                     "TEAMS" -> AppViewMode.TEAMS
+                    "MISSIONS" -> AppViewMode.MISSIONS
                     "NETWORK" -> if (ai.antigem.data.netcap.NetcapFeature.isActive(this@MainActivity)) AppViewMode.NETWORK else AppViewMode.CHAT
                     else -> AppViewMode.CHAT
                 }
@@ -286,6 +291,11 @@ class MainActivity : ComponentActivity() {
                         "TEAMS" -> {
                             previousViewMode = currentViewMode
                             currentViewMode = AppViewMode.TEAMS
+                        }
+
+                        "MISSIONS" -> {
+                            previousViewMode = currentViewMode
+                            currentViewMode = AppViewMode.MISSIONS
                         }
 
                         "NETWORK" -> if (ai.antigem.data.netcap.NetcapFeature.isActive(this@MainActivity)) {
@@ -945,6 +955,36 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
 
+                                // Mission Queue (Omega kernel): composed once opened, then kept refreshed on each show
+                                var hasEverOpenedMissions by remember { mutableStateOf(false) }
+                                if (currentViewMode == AppViewMode.MISSIONS) hasEverOpenedMissions = true
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .graphicsLayer {
+                                            val isVisible = currentViewMode == AppViewMode.MISSIONS
+                                            alpha = if (isVisible) 1f else 0f
+                                            translationX = if (isVisible) 0f else 20000f
+                                        }
+                                        .pageSnapshotSource(AppViewMode.MISSIONS, pageOverviewInUse)
+                                        .hiddenWhileOffscreen(currentViewMode == AppViewMode.MISSIONS && !showPageOverview)
+                                ) {
+                                    if (hasEverOpenedMissions) {
+                                        ai.antigem.ui.missions.MissionQueueScreen(
+                                            isVisible = currentViewMode == AppViewMode.MISSIONS,
+                                            onClose = {
+                                                currentViewMode =
+                                                    if (previousViewMode == AppViewMode.MISSIONS) AppViewMode.CHAT else previousViewMode
+                                            },
+                                            onOpenInChat = { text ->
+                                                ai.antigem.data.run.RunPanel.chatHandoff.value = text
+                                                previousViewMode = currentViewMode
+                                                currentViewMode = AppViewMode.CHAT
+                                            }
+                                        )
+                                    }
+                                }
+
                                 // Private Space (passwords, keys, private notes): composed only while it is the page shown, so nothing of
                                 // it exists off screen, and never pictured for the page overview (PageSnapshots skips it)
                                 if (currentViewMode == AppViewMode.PRIVATE_SPACE) {
@@ -1031,6 +1071,7 @@ class MainActivity : ComponentActivity() {
                                         "private" -> AppViewMode.PRIVATE_SPACE
                                         "network" -> AppViewMode.NETWORK
                                         "teams" -> AppViewMode.TEAMS
+                                        "missions" -> AppViewMode.MISSIONS
                                         else -> null
                                     }
                                     when {
@@ -1119,6 +1160,10 @@ class MainActivity : ComponentActivity() {
                                     onNavigateToTeams = {
                                         previousViewMode = currentViewMode
                                         currentViewMode = AppViewMode.TEAMS
+                                    },
+                                    onNavigateToMissions = {
+                                        previousViewMode = currentViewMode
+                                        currentViewMode = AppViewMode.MISSIONS
                                     },
                                     onNavigateBack = switcherNavigateBack,
                                     onPositionSaved = { x, y ->
@@ -1424,6 +1469,8 @@ class MainActivity : ComponentActivity() {
         handleVoiceCallIntent(intent)
         // the capture notification's tap: the Network page (also on a cold start, through the first page shown)
         if (ai.antigem.ui.netcap.NetFloating.handleIntent(intent)) chatViewModel.requestViewMode("NETWORK")
+        // the mission queue notification's tap: the Mission Queue page
+        if (intent?.getBooleanExtra("omega_open_missions", false) == true) chatViewModel.requestViewMode("MISSIONS")
         ai.antigem.data.homescreen.HomeRouter.handle(this, chatViewModel, intent)
     }
 

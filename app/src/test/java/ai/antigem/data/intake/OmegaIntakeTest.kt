@@ -343,4 +343,141 @@ class OmegaIntakeTest {
             parent.deleteRecursively()
         }
     }
+
+    // (f) OmegaMissionBoard
+
+    @Test fun missionBoardCountsStatusesTiersAndExcludesRejectedFromCompletion() {
+        val json = """
+            [
+              {"id":"d1","goal":"Done one","tier":1,"status":"delivered","domain":"dev","created":"2026-12-01","budget_minutes":45,"attempts":2},
+              {"id":"d2","goal":"Done two","tier":0,"status":"delivered","domain":"ops","created":"2026-12-02","deadline":"2026-12-20"},
+              {"id":"p1","goal":"Running","tier":1,"status":"in_progress","domain":"dev","created":"2026-12-03"},
+              {"id":"q0","goal":"Auto","tier":0,"status":"queued","domain":"general","created":"2026-12-04","notes":["plain note"]},
+              {"id":"q1","goal":"Tap me","tier":1,"status":"queued","domain":"dev","created":"2026-12-05","deadline":null,"budget_minutes":30,"evidence":["c1"],"notes":[{"note":"Needs tap"},{"note":"Second note"}]},
+              {"id":"q2","goal":"Deep","tier":2,"status":"queued","domain":"ops","created":"2026-12-06"},
+              {"id":"e1","goal":"Stuck","tier":1,"status":"escalated","domain":"dev","created":"2026-12-07","notes":[{"note":"Kernel gave up"}]},
+              {"id":"r1","goal":"Nope","tier":0,"status":"rejected","domain":"general","created":"2026-12-08"}
+            ]
+        """.trimIndent()
+        val board = OmegaMissionBoard.parseBoard(json, "")
+        assertEquals(8, board.total)
+        assertEquals(2, board.delivered)
+        assertEquals(1, board.inProgress)
+        assertEquals(1, board.queuedTier0)
+        assertEquals(1, board.queuedTier1)
+        assertEquals(1, board.queuedTier2)
+        assertEquals(1, board.escalated)
+        assertEquals(1, board.rejected)
+        // active total = 8 - 1 rejected = 7; 2 * 100 / 7 = 28
+        assertEquals(28, board.completionPct)
+
+        val q1 = board.missions.single { it.id == "q1" }
+        assertEquals(listOf("Needs tap", "Second note"), q1.notes)
+        assertNull(q1.deadline)
+        assertEquals(30, q1.budgetMinutes)
+        assertEquals(listOf("c1"), q1.evidenceIds)
+
+        val q0 = board.missions.single { it.id == "q0" }
+        assertEquals(listOf("plain note"), q0.notes)
+        assertEquals(60, q0.budgetMinutes)
+        assertEquals(0, q0.attempts)
+
+        val d2 = board.missions.single { it.id == "d2" }
+        assertEquals("2026-12-20", d2.deadline)
+
+        val empty = OmegaMissionBoard.parseBoard("", "")
+        assertEquals(0, empty.total)
+        assertEquals(0, empty.completionPct)
+        assertTrue(empty.missions.isEmpty())
+        val bad = OmegaMissionBoard.parseBoard("not json", "also not jsonl")
+        assertEquals(0, bad.total)
+        assertTrue(bad.missions.isEmpty())
+        assertTrue(bad.claimsById.isEmpty())
+    }
+
+    @Test fun missionBoardSortsByPriorityThenNewestFirst() {
+        val json = """
+            [
+              {"id":"delivered","goal":"Done","tier":0,"status":"delivered","created":"2026-01-06"},
+              {"id":"rejected","goal":"No","tier":0,"status":"rejected","created":"2026-01-07"},
+              {"id":"q0","goal":"Auto","tier":0,"status":"queued","created":"2026-01-05"},
+              {"id":"prog","goal":"Running","tier":1,"status":"in_progress","created":"2026-01-04"},
+              {"id":"q1","goal":"Tap","tier":1,"status":"queued","created":"2026-01-03"},
+              {"id":"q2","goal":"Deep","tier":2,"status":"queued","created":"2026-01-02"},
+              {"id":"esc-old","goal":"Stuck old","tier":1,"status":"escalated","created":"2026-01-01"},
+              {"id":"esc-new","goal":"Stuck new","tier":0,"status":"escalated","created":"2026-01-08"}
+            ]
+        """.trimIndent()
+        val board = OmegaMissionBoard.parseBoard(json, "")
+        assertEquals(
+            listOf("esc-new", "esc-old", "q2", "q1", "prog", "q0", "delivered", "rejected"),
+            board.missions.map { it.id }
+        )
+    }
+
+    @Test fun parseClaimsLinksEvidenceAndSkipsMalformedLines() {
+        val claimsJsonl = """
+            {"id":"c1","ts":"2026-12-01T10:00:00","claim":"Tests passed","command":"pytest -q","exit_code":0,"output_hash":"abc123def456"}
+
+            not json at all
+            {"id":"c2","ts":"2026-12-01T11:00:00","claim":"Built","command":"make","exitCode":2,"outputHash":"zzz999"}
+            {"no_id":true}
+        """.trimIndent()
+        val claims = OmegaMissionBoard.parseClaims(claimsJsonl)
+        assertEquals(setOf("c1", "c2"), claims.keys)
+        assertEquals("Tests passed", claims.getValue("c1").claim)
+        assertEquals("pytest -q", claims.getValue("c1").command)
+        assertEquals(0, claims.getValue("c1").exitCode)
+        assertEquals("abc123def456", claims.getValue("c1").outputHash)
+        assertEquals("2026-12-01T10:00:00", claims.getValue("c1").ts)
+        assertEquals(2, claims.getValue("c2").exitCode)
+        assertEquals("zzz999", claims.getValue("c2").outputHash)
+        assertTrue(OmegaMissionBoard.parseClaims("").isEmpty())
+        assertTrue(OmegaMissionBoard.parseClaims("garbage\n\n{bad").isEmpty())
+
+        val missionsJson = """
+            [{"id":"m-x","goal":"Linked","tier":0,"status":"delivered","created":"2026-12-02","evidence":["c1","c2","c-missing"]}]
+        """.trimIndent()
+        val board = OmegaMissionBoard.parseBoard(missionsJson, claimsJsonl)
+        val mission = board.missions.single()
+        assertEquals(listOf("c1", "c2", "c-missing"), mission.evidenceIds)
+        assertEquals("Tests passed", board.claimsById[mission.evidenceIds[0]]?.claim)
+        assertEquals("Built", board.claimsById[mission.evidenceIds[1]]?.claim)
+        assertNull(board.claimsById[mission.evidenceIds[2]])
+    }
+
+    @Test fun filterMissionsSelectsEachWorkingSet() {
+        val json = """
+            [
+              {"id":"rej","goal":"No","tier":1,"status":"rejected","created":"2026-02-07"},
+              {"id":"done","goal":"Done","tier":0,"status":"delivered","created":"2026-02-06"},
+              {"id":"q0","goal":"Auto","tier":0,"status":"queued","created":"2026-02-05"},
+              {"id":"prog","goal":"Running","tier":1,"status":"in_progress","created":"2026-02-04"},
+              {"id":"q1","goal":"Tap","tier":1,"status":"queued","created":"2026-02-03"},
+              {"id":"q2","goal":"Deep","tier":2,"status":"queued","created":"2026-02-02"},
+              {"id":"esc","goal":"Stuck","tier":1,"status":"escalated","created":"2026-02-01"}
+            ]
+        """.trimIndent()
+        val board = OmegaMissionBoard.parseBoard(json, "")
+        assertEquals(
+            listOf("esc", "q2", "q1", "prog", "q0", "done", "rej"),
+            OmegaMissionBoard.filterMissions(board, MissionFilter.ALL).map { it.id }
+        )
+        assertEquals(
+            listOf("esc", "q2", "q1"),
+            OmegaMissionBoard.filterMissions(board, MissionFilter.NEEDS_TAP).map { it.id }
+        )
+        assertEquals(
+            listOf("q2", "q1", "prog", "q0"),
+            OmegaMissionBoard.filterMissions(board, MissionFilter.ACTIVE).map { it.id }
+        )
+        assertEquals(
+            listOf("done"),
+            OmegaMissionBoard.filterMissions(board, MissionFilter.DELIVERED).map { it.id }
+        )
+        assertEquals(
+            listOf("esc", "rej"),
+            OmegaMissionBoard.filterMissions(board, MissionFilter.FAILED).map { it.id }
+        )
+    }
 }

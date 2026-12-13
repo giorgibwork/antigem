@@ -1,0 +1,873 @@
+package ai.antigem.ui.missions
+
+import ai.antigem.data.intake.ClaimReceipt
+import ai.antigem.data.intake.MissionBoardSummary
+import ai.antigem.data.intake.MissionFilter
+import ai.antigem.data.intake.MissionItem
+import ai.antigem.data.intake.OmegaBridge
+import ai.antigem.data.intake.OmegaIntake
+import ai.antigem.data.intake.OmegaMissionBoard
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+// DESIGN.md v1.0 OLED tokens
+private val BgCanvas = Color(0xFF000000)
+private val BgSurface1 = Color(0xFF0D1014)
+private val BgSurface2 = Color(0xFF141920)
+private val StrokeSubtle = Color(0xFF1F2630)
+private val StrokeDock = Color(0xFF2A3441)
+private val TextPrimary = Color(0xFFF4F7FA)
+private val TextSecondary = Color(0xFF9AA7B8)
+private val TextTertiary = Color(0xFF6E7B8C)
+private val AccentCyan = Color(0xFF22D3EE)
+private val Tier0Emerald = Color(0xFF10B981)
+private val Tier1Amber = Color(0xFFF59E0B)
+private val Tier2Crimson = Color(0xFFF43F5E)
+
+private fun tierColor(tier: Int): Color = when {
+    tier <= 0 -> Tier0Emerald
+    tier == 1 -> Tier1Amber
+    else -> Tier2Crimson
+}
+
+private fun statusColor(status: String): Color = when (status) {
+    "delivered" -> Tier0Emerald
+    "escalated", "rejected" -> Tier2Crimson
+    "in_progress" -> AccentCyan
+    "queued" -> Tier1Amber
+    else -> TextSecondary
+}
+
+private val emptyBoard = MissionBoardSummary(
+    total = 0,
+    delivered = 0,
+    inProgress = 0,
+    queuedTier0 = 0,
+    queuedTier1 = 0,
+    queuedTier2 = 0,
+    escalated = 0,
+    rejected = 0,
+    completionPct = 0,
+    missions = emptyList(),
+    claimsById = emptyMap()
+)
+
+@Composable
+fun MissionQueueScreen(
+    isVisible: Boolean,
+    onClose: () -> Unit,
+    onOpenInChat: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var paths by remember { mutableStateOf(OmegaBridge.resolve(File(OmegaIntake.homePath(context)))) }
+
+    var board by remember { mutableStateOf(emptyBoard) }
+    var filter by remember { mutableStateOf(MissionFilter.ALL) }
+    var busyId by remember { mutableStateOf<String?>(null) }
+    var errors by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var draft by remember { mutableStateOf("") }
+    var captureBusy by remember { mutableStateOf(false) }
+    var captureError by remember { mutableStateOf<String?>(null) }
+
+    suspend fun loadBoard() {
+        val (freshPaths, parsed) = withContext(Dispatchers.IO) {
+            val resolved = OmegaBridge.resolve(File(OmegaIntake.homePath(context)))
+            val missionsText = runCatching { resolved.queueFile.readText() }.getOrDefault("")
+            val claimsText = runCatching { resolved.ledgerFile.readText() }.getOrDefault("")
+            resolved to OmegaMissionBoard.parseBoard(missionsText, claimsText)
+        }
+        paths = freshPaths
+        board = parsed
+    }
+
+    LaunchedEffect(isVisible) {
+        if (isVisible) loadBoard()
+    }
+
+    fun runMissionAction(mission: MissionItem, approve: Boolean) {
+        if (busyId != null) return
+        busyId = mission.id
+        errors = errors - mission.id
+        scope.launch {
+            val command = if (approve) {
+                OmegaBridge.buildApproveTier1Command(paths, mission.id)
+            } else {
+                OmegaBridge.buildRejectCommand(paths, mission.id)
+            }
+            val result = OmegaIntake.runKernelCommandSuspend(
+                context,
+                if (approve) "omega-approve" else "omega-reject",
+                command
+            )
+            busyId = null
+            if (result.ok) {
+                loadBoard()
+            } else {
+                errors = errors + (mission.id to result.detail)
+            }
+        }
+    }
+
+    fun submitDraft() {
+        val goal = draft.trim()
+        if (goal.isEmpty() || captureBusy) return
+        captureBusy = true
+        captureError = null
+        scope.launch {
+            val command = OmegaBridge.buildDecreeCommand(paths, goal, "app")
+            val result = OmegaIntake.runKernelCommandSuspend(context, "omega-decree", command)
+            captureBusy = false
+            if (result.ok) {
+                draft = ""
+                loadBoard()
+            } else {
+                captureError = result.detail
+            }
+        }
+    }
+
+    val filtered = remember(board, filter) { OmegaMissionBoard.filterMissions(board, filter) }
+    val activeTotal = (board.total - board.rejected).coerceAtLeast(0)
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(BgCanvas)
+    ) {
+        // Top bar
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 8.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onClose) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                    contentDescription = "Back",
+                    tint = TextPrimary,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            Text(
+                text = "Mission Queue",
+                color = TextPrimary,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            val pillColor = if (paths.usingSharedBridge) Tier0Emerald else Tier1Amber
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50.dp))
+                    .background(pillColor.copy(alpha = 0.12f))
+                    .border(1.dp, pillColor, RoundedCornerShape(50.dp))
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
+            ) {
+                Text(
+                    text = if (paths.usingSharedBridge) "SHARED VAULT" else "LOCAL HOME",
+                    color = pillColor,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Spacer(modifier = Modifier.weight(1f))
+            IconButton(onClick = { scope.launch { loadBoard() } }) {
+                Icon(
+                    imageVector = Icons.Outlined.Refresh,
+                    contentDescription = "Refresh",
+                    tint = TextSecondary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+        ) {
+            // Completion card
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = BgSurface1,
+                border = BorderStroke(1.dp, StrokeSubtle),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "${board.completionPct}%",
+                            color = AccentCyan,
+                            fontSize = 28.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace
+                        )
+                        Spacer(modifier = Modifier.weight(1f))
+                        Text(
+                            text = "${board.delivered} / $activeTotal delivered",
+                            color = TextSecondary,
+                            fontSize = 13.sp
+                        )
+                    }
+                    val fraction = (board.completionPct / 100f).coerceIn(0f, 1f)
+                    val fillColor = if (board.completionPct >= 100) Tier0Emerald else AccentCyan
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(50.dp))
+                            .background(BgSurface2)
+                    ) {
+                        if (fraction > 0f) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(fraction)
+                                    .height(6.dp)
+                                    .clip(RoundedCornerShape(50.dp))
+                                    .background(fillColor)
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        StatBadge(
+                            label = "Tap",
+                            value = board.queuedTier1 + board.queuedTier2,
+                            color = Tier1Amber,
+                            modifier = Modifier.weight(1f)
+                        )
+                        StatBadge(
+                            label = "Active",
+                            value = board.queuedTier0 + board.inProgress,
+                            color = AccentCyan,
+                            modifier = Modifier.weight(1f)
+                        )
+                        StatBadge(
+                            label = "Done",
+                            value = board.delivered,
+                            color = Tier0Emerald,
+                            icon = Icons.Outlined.CheckCircle,
+                            modifier = Modifier.weight(1f)
+                        )
+                        StatBadge(
+                            label = "Escalated",
+                            value = board.escalated,
+                            color = Tier2Crimson,
+                            icon = Icons.Outlined.WarningAmber,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+
+            // Filter chips
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val chips = listOf(
+                    MissionFilter.ALL to "All",
+                    MissionFilter.NEEDS_TAP to "Needs Tap",
+                    MissionFilter.ACTIVE to "Active",
+                    MissionFilter.DELIVERED to "Delivered",
+                    MissionFilter.FAILED to "Failed"
+                )
+                chips.forEach { (chipFilter, label) ->
+                    val selected = filter == chipFilter
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50.dp))
+                            .background(if (selected) BgSurface2 else BgSurface1)
+                            .border(1.dp, if (selected) AccentCyan else StrokeSubtle, RoundedCornerShape(50.dp))
+                            .clickable { filter = chipFilter }
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            color = if (selected) TextPrimary else TextSecondary,
+                            fontSize = 13.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                        )
+                    }
+                }
+            }
+
+            // Mission list
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(vertical = 12.dp)
+            ) {
+                if (filtered.isEmpty()) {
+                    item {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 64.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(Tier0Emerald)
+                            )
+                            Text(
+                                text = if (board.missions.isEmpty()) "Queue clear. Kernel idle." else "No missions in this filter",
+                                color = TextPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = paths.queueFile.absolutePath,
+                                color = TextTertiary,
+                                fontSize = 11.sp,
+                                fontFamily = FontFamily.Monospace,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+                items(
+                    items = filtered,
+                    key = { mission -> mission.id.ifBlank { "row-${mission.goal.hashCode()}" } }
+                ) { mission ->
+                    MissionCard(
+                        mission = mission,
+                        claimsById = board.claimsById,
+                        busy = busyId == mission.id,
+                        error = errors[mission.id],
+                        onApprove = { runMissionAction(mission, approve = true) },
+                        onReject = { runMissionAction(mission, approve = false) },
+                        onReviewInChat = {
+                            onOpenInChat("Review Tier-${mission.tier} mission [${mission.id}]: ${mission.goal}")
+                        }
+                    )
+                }
+            }
+        }
+
+        // Quick capture bar (thumb zone)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(BgSurface1)
+                .navigationBarsPadding()
+                .imePadding()
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(StrokeDock)
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(50.dp))
+                        .background(BgSurface2)
+                        .border(1.dp, StrokeSubtle, RoundedCornerShape(50.dp))
+                        .padding(horizontal = 16.dp, vertical = 2.dp)
+                ) {
+                    BasicTextField(
+                        value = draft,
+                        onValueChange = { draft = it },
+                        enabled = !captureBusy,
+                        textStyle = TextStyle(color = TextPrimary, fontSize = 15.sp),
+                        cursorBrush = SolidColor(AccentCyan),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                        keyboardActions = KeyboardActions(onSend = { submitDraft() }),
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp),
+                        decorationBox = { innerTextField ->
+                            Box(contentAlignment = Alignment.CenterStart) {
+                                if (draft.isEmpty()) {
+                                    Text(
+                                        text = "Add a mission to the queue…",
+                                        color = TextTertiary,
+                                        fontSize = 15.sp
+                                    )
+                                }
+                                innerTextField()
+                            }
+                        }
+                    )
+                }
+                if (draft.isNotEmpty() && !captureBusy) {
+                    IconButton(onClick = { draft = "" }) {
+                        Icon(
+                            imageVector = Icons.Outlined.Close,
+                            contentDescription = "Clear",
+                            tint = TextTertiary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(if (draft.isBlank() || captureBusy) BgSurface2 else AccentCyan)
+                        .clickable(enabled = draft.isNotBlank() && !captureBusy) { submitDraft() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (captureBusy) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            color = AccentCyan,
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.Send,
+                            contentDescription = "Add mission",
+                            tint = if (draft.isBlank()) TextTertiary else Color.Black,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+            }
+            if (captureError != null) {
+                Text(
+                    text = captureError ?: "",
+                    color = Tier2Crimson,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatBadge(
+    label: String,
+    value: Int,
+    color: Color,
+    icon: ImageVector? = null,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(BgSurface2)
+            .padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = color,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+            Text(
+                text = value.toString(),
+                color = color,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        Text(
+            text = label,
+            color = TextTertiary,
+            fontSize = 10.sp
+        )
+    }
+}
+
+@Composable
+private fun MissionCard(
+    mission: MissionItem,
+    claimsById: Map<String, ClaimReceipt>,
+    busy: Boolean,
+    error: String?,
+    onApprove: () -> Unit,
+    onReject: () -> Unit,
+    onReviewInChat: () -> Unit
+) {
+    var expanded by remember(mission.id) { mutableStateOf(false) }
+    val receipts = mission.evidenceIds.mapNotNull { claimsById[it] }
+    val firstHash = receipts.firstOrNull()?.outputHash ?: mission.evidenceIds.firstOrNull() ?: ""
+    val tierBadgeColor = tierColor(mission.tier)
+    val statusPillColor = statusColor(mission.status)
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = BgSurface1,
+        border = BorderStroke(1.dp, StrokeSubtle),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(tierBadgeColor.copy(alpha = 0.15f))
+                        .padding(horizontal = 7.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = "T${mission.tier}",
+                        color = tierBadgeColor,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50.dp))
+                        .background(statusPillColor.copy(alpha = 0.12f))
+                        .border(1.dp, statusPillColor.copy(alpha = 0.5f), RoundedCornerShape(50.dp))
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = mission.status.uppercase(),
+                        color = statusPillColor,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50.dp))
+                        .background(BgSurface2)
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = mission.domain,
+                        color = TextSecondary,
+                        fontSize = 11.sp
+                    )
+                }
+                Spacer(modifier = Modifier.weight(1f))
+                if (mission.id.isNotBlank()) {
+                    Text(
+                        text = mission.id.take(10),
+                        color = TextTertiary,
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+            }
+
+            Text(
+                text = mission.goal,
+                color = TextPrimary,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            if (mission.deadline != null) {
+                Text(
+                    text = "Due ${mission.deadline}",
+                    color = TextTertiary,
+                    fontSize = 12.sp
+                )
+            }
+
+            if ((mission.status == "escalated" || mission.status == "rejected") && mission.notes.isNotEmpty()) {
+                Text(
+                    text = mission.notes.last(),
+                    color = TextSecondary,
+                    fontSize = 13.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            if (mission.evidenceIds.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50.dp))
+                        .background(Tier0Emerald.copy(alpha = 0.12f))
+                        .border(1.dp, Tier0Emerald.copy(alpha = 0.5f), RoundedCornerShape(50.dp))
+                        .clickable { expanded = !expanded }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.CheckCircle,
+                        contentDescription = null,
+                        tint = Tier0Emerald,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = if (mission.evidenceIds.size == 1) "1 receipt" else "${mission.evidenceIds.size} receipts",
+                        color = Tier0Emerald,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    if (firstHash.isNotBlank()) {
+                        Text(
+                            text = firstHash.take(12),
+                            color = Tier0Emerald.copy(alpha = 0.8f),
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                    Icon(
+                        imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                        contentDescription = if (expanded) "Hide receipts" else "Show receipts",
+                        tint = Tier0Emerald,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+
+                if (expanded) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(BgSurface2)
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        if (receipts.isEmpty()) {
+                            Text(
+                                text = "Receipts not yet in the ledger.",
+                                color = TextTertiary,
+                                fontSize = 12.sp,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        } else {
+                            receipts.forEach { receipt ->
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    if (receipt.claim.isNotBlank()) {
+                                        Text(
+                                            text = receipt.claim,
+                                            color = TextPrimary,
+                                            fontSize = 12.sp
+                                        )
+                                    }
+                                    if (receipt.command.isNotBlank()) {
+                                        Text(
+                                            text = receipt.command,
+                                            color = TextSecondary,
+                                            fontSize = 11.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Text(
+                                        text = "exit ${receipt.exitCode?.toString() ?: "?"} · ${receipt.outputHash.take(12)} · ${receipt.ts}",
+                                        color = TextTertiary,
+                                        fontSize = 11.sp,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            when {
+                mission.status == "queued" && mission.tier == 1 -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Button(
+                            onClick = onApprove,
+                            enabled = !busy,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = AccentCyan,
+                                contentColor = Color.Black
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp)
+                        ) {
+                            Text(
+                                text = "Approve",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = onReject,
+                            enabled = !busy,
+                            border = BorderStroke(1.dp, Tier2Crimson),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = BgSurface2,
+                                contentColor = Tier2Crimson
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp)
+                        ) {
+                            Text(
+                                text = "Reject",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        if (busy) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                color = AccentCyan,
+                                strokeWidth = 2.dp
+                            )
+                        }
+                    }
+                }
+                (mission.status == "queued" && mission.tier >= 2) || mission.status == "escalated" -> {
+                    OutlinedButton(
+                        onClick = onReviewInChat,
+                        border = BorderStroke(1.dp, Tier2Crimson),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = BgSurface2,
+                            contentColor = Tier2Crimson
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
+                    ) {
+                        Text(
+                            text = "Review in Chat",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+
+            if (error != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Tier2Crimson.copy(alpha = 0.12f))
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.WarningAmber,
+                        contentDescription = null,
+                        tint = Tier2Crimson,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = error,
+                        color = Tier2Crimson,
+                        fontSize = 12.sp
+                    )
+                }
+            }
+        }
+    }
+}

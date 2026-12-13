@@ -1324,12 +1324,12 @@ class AuthPreferences(private val context: Context) {
     val floatingSwitcherItems: Flow<List<String>> = context.dataStore.data
         .map {
             // Network (the Network Interceptor's page) is off until ticked in Settings → Appearance
-            val raw = it[FLOATING_SWITCHER_ITEMS] ?: "chat,ide,terminal,browser,notes,files,private"
+            val raw = it[FLOATING_SWITCHER_ITEMS] ?: "chat,missions,ide,terminal,browser,notes,files,private"
             withNotesSwitcherItem(raw.split(",").map { s -> s.trim() }.filter { s -> s.isNotEmpty() })
         }
 
     fun getFloatingSwitcherItemsSync(): List<String> {
-        val raw = syncPrefs.getString("floating_switcher_items", "chat,ide,terminal,browser,notes,files,private") ?: "chat,ide,terminal,browser,notes,files,private"
+        val raw = syncPrefs.getString("floating_switcher_items", "chat,missions,ide,terminal,browser,notes,files,private") ?: "chat,missions,ide,terminal,browser,notes,files,private"
         return withNotesSwitcherItem(raw.split(",").map { it.trim() }.filter { it.isNotEmpty() })
     }
 
@@ -1338,14 +1338,22 @@ class AuthPreferences(private val context: Context) {
         val withNotes = if ("notes" in items || syncPrefs.getBoolean("floating_switcher_items_has_notes", false)) items else items + "notes"
         val withFiles = if ("files" in withNotes || syncPrefs.getBoolean("floating_switcher_items_has_files", false)) withNotes else withNotes + "files"
         val withPrivate = if ("private" in withFiles || syncPrefs.getBoolean("floating_switcher_items_has_private", false)) withFiles else withFiles + "private"
-        return if ("teams" in withPrivate || syncPrefs.getBoolean("floating_switcher_items_has_teams", false)) withPrivate else withPrivate + "teams"
+        val withTeams = if ("teams" in withPrivate || syncPrefs.getBoolean("floating_switcher_items_has_teams", false)) withPrivate else withPrivate + "teams"
+        if ("missions" in withTeams || syncPrefs.getBoolean("floating_switcher_items_has_missions", false)) return withTeams
+        val chatIndex = withTeams.indexOf("chat")
+        return if (chatIndex >= 0) {
+            withTeams.toMutableList().apply { add(chatIndex + 1, "missions") }
+        } else {
+            listOf("missions") + withTeams
+        }
     }
 
     suspend fun saveFloatingSwitcherItems(items: List<String>) {
         val raw = items.joinToString(",")
         syncPrefs.edit().putString("floating_switcher_items", raw)
             .putBoolean("floating_switcher_items_has_notes", true).putBoolean("floating_switcher_items_has_files", true)
-            .putBoolean("floating_switcher_items_has_private", true).putBoolean("floating_switcher_items_has_teams", true).apply()
+            .putBoolean("floating_switcher_items_has_private", true).putBoolean("floating_switcher_items_has_teams", true)
+            .putBoolean("floating_switcher_items_has_missions", true).apply()
         context.dataStore.edit { it[FLOATING_SWITCHER_ITEMS] = raw }
     }
 
