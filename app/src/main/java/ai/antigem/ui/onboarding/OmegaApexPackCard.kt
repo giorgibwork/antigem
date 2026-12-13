@@ -3,6 +3,7 @@ package ai.antigem.ui.onboarding
 import ai.antigem.data.intake.ApexPackId
 import ai.antigem.data.intake.OmegaApexPack
 import ai.antigem.data.intake.OmegaIntake
+import ai.antigem.ui.missions.OmegaLiveActivityBox
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -262,6 +263,11 @@ fun OmegaApexPackCard(modifier: Modifier = Modifier) {
                         .padding(horizontal = 10.dp, vertical = 8.dp)
                 )
             }
+
+            OmegaLiveActivityBox(
+                nameFilter = { it == "omega-apex-pack" },
+                maxLines = 6
+            )
         }
     }
 }

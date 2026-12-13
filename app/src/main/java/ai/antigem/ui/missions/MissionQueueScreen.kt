@@ -360,6 +360,11 @@ fun MissionQueueScreen(
                 }
             }
 
+            // Live background activity watchdog (real-time terminal tail + 1-tap Watch Live)
+            OmegaLiveActivityBox(
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp)
+            )
+
             // Filter chips
             Row(
                 modifier = Modifier

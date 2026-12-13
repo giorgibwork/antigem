@@ -4,6 +4,7 @@ import android.graphics.BitmapFactory
 import ai.antigem.data.intake.EgoCdpClient
 import ai.antigem.data.intake.EgoCdpProtocol
 import ai.antigem.data.intake.OmegaIntake
+import ai.antigem.ui.missions.OmegaLiveActivityBox
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -455,6 +456,10 @@ fun EgoBrowserScreen(
                                 textAlign = TextAlign.Center,
                             )
                         }
+                        OmegaLiveActivityBox(
+                            nameFilter = { it == "ego-chromium-start" },
+                            maxLines = 5,
+                        )
                     }
                 }
             } else {
