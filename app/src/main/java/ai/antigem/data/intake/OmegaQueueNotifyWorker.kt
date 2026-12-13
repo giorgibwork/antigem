@@ -15,7 +15,6 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import ai.antigem.MainActivity
 import ai.antigem.R
-import ai.antigem.i18n.L
 import java.io.File
 import java.util.concurrent.TimeUnit
 
@@ -38,10 +37,16 @@ class OmegaQueueNotifyWorker(appContext: Context, params: WorkerParameters) : Co
             applicationContext, 1, Intent(applicationContext, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        val title = if (pending == 1) "1 mission queued" else "$pending missions queued"
+        val body = when {
+            taps == 1 -> "1 needs your tap"
+            taps > 1 -> "$taps need your tap"
+            else -> "All autonomous"
+        }
         val n = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle(L.queueNotify.title(pending))
-            .setContentText(if (taps > 0) L.queueNotify.taps(taps) else L.queueNotify.allAutonomous)
+            .setContentTitle(title)
+            .setContentText(body)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setContentIntent(open)
             .setAutoCancel(true)
@@ -54,7 +59,7 @@ class OmegaQueueNotifyWorker(appContext: Context, params: WorkerParameters) : Co
         if (Build.VERSION.SDK_INT >= 26) {
             val m = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             if (m.getNotificationChannel(CHANNEL_ID) == null) {
-                m.createNotificationChannel(NotificationChannel(CHANNEL_ID, L.queueNotify.channelName, NotificationManager.IMPORTANCE_DEFAULT))
+                m.createNotificationChannel(NotificationChannel(CHANNEL_ID, "Mission Queue", NotificationManager.IMPORTANCE_DEFAULT))
             }
         }
     }

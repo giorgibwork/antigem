@@ -29,7 +29,7 @@ class OmegaWatcherWorker(appContext: Context, params: WorkerParameters) : Corout
                     OmegaIntake.shellQuote(it.absolutePath) + " --source watcher")
             seen.add(it.name)
         }
-        prefs.edit().putStringSet(KEY_SEEN, seen.takeLast(500).toSet()).apply()
+        prefs.edit().putStringSet(KEY_SEEN, seen.toList().takeLast(500).toSet()).apply()
         return Result.success()
     }
 

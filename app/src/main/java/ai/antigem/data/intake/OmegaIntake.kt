@@ -6,6 +6,7 @@ import ai.antigem.data.run.RunManager
 import ai.antigem.data.run.RunStatus
 import ai.antigem.data.service.AntiGemService
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -40,7 +41,7 @@ object OmegaIntake {
             try {
                 AntiGemService.startForHomeScript(app)
                 val run = RunManager.startHomeScript(app, name, command, home)
-                val end = kotlinx.coroutines.flow.first(RunManager.runs) { list ->
+                val end = RunManager.runs.first { list ->
                     list.none { it.id == run.id } || list.first { it.id == run.id }.status != RunStatus.RUNNING
                 }
                 val entry = end.firstOrNull { it.id == run.id }
