@@ -9,13 +9,12 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 
 /**
- * F1 — Share-target intake: text/links shared into AntiGem become kernel missions.
- * Calls the kernel (exocortex/decree.py) — never reimplements it.
+ * Omega intake — the app's single door to the kernel (exocortex). Calls it, never reimplements it.
+ * Used by: share-to-mission (F1), queue notification (F3), backup (F5), file watcher (F6).
  */
 object OmegaIntake {
     private val scope = MainScope()
 
-    /** Goal text a shared item becomes: its content, or its name when there is no text. */
     internal fun buildGoal(subject: String?, text: String?, name: String?): String {
         val body = text?.trim().orEmpty()
         val head = subject?.trim().orEmpty()
@@ -27,33 +26,39 @@ object OmegaIntake {
         }
     }
 
-    /** POSIX single-quote escaping (same shape the terminal UI uses). */
     internal fun shellQuote(s: String): String = "'" + s.replace("'", "'\\''") + "'"
 
-    /** Queue a shared item as a mission. Result arrives on the main thread. */
-    fun queue(context: Context, subject: String?, text: String?, name: String? = null,
-              onDone: ((ok: Boolean, detail: String) -> Unit)? = null) {
+    internal fun homePath(context: Context): String =
+        LocalEnvironmentManager.getHomeDir(context.applicationContext).absolutePath
+
+    /** Runs one kernel command in the app environment (RunManager). Result on the main thread. */
+    fun runKernelCommand(context: Context, name: String, command: String,
+                         onDone: ((ok: Boolean, detail: String) -> Unit)? = null) {
         val app = context.applicationContext
-        val goal = buildGoal(subject, text, name)
-        if (goal.isBlank()) {
-            onDone?.invoke(false, "nothing to queue")
-            return
-        }
-        val home = LocalEnvironmentManager.getHomeDir(app).absolutePath
-        val command = "cd $home/projects/Absolute-max && TMPDIR=\$HOME python3 exocortex/decree.py --source share " + shellQuote(goal)
+        val home = homePath(app)
         scope.launch {
             try {
                 AntiGemService.startForHomeScript(app)
-                val run = RunManager.startHomeScript(app, "omega-intake", command, home)
+                val run = RunManager.startHomeScript(app, name, command, home)
                 val end = kotlinx.coroutines.flow.first(RunManager.runs) { list ->
                     list.none { it.id == run.id } || list.first { it.id == run.id }.status != RunStatus.RUNNING
                 }
                 val entry = end.firstOrNull { it.id == run.id }
                 val ok = entry != null && entry.status != RunStatus.FAILED
-                onDone?.invoke(ok, if (ok) goal else "intake run failed (see Run page)")
+                onDone?.invoke(ok, if (ok) name else "$name failed (see Run page)")
             } catch (e: Exception) {
-                onDone?.invoke(false, e.message ?: "intake failed")
+                onDone?.invoke(false, e.message ?: "$name failed")
             }
         }
+    }
+
+    /** Queue a shared item as a mission (F1). */
+    fun queue(context: Context, subject: String?, text: String?, name: String? = null,
+              onDone: ((ok: Boolean, detail: String) -> Unit)? = null) {
+        val goal = buildGoal(subject, text, name)
+        if (goal.isBlank()) { onDone?.invoke(false, "nothing to queue"); return }
+        val home = homePath(context)
+        val command = "cd $home/projects/Absolute-max && TMPDIR=\$HOME python3 exocortex/decree.py --source share " + shellQuote(goal)
+        runKernelCommand(context, "omega-intake", command, onDone)
     }
 }

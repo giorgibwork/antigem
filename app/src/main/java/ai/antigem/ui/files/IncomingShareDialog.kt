@@ -53,6 +53,7 @@ fun IncomingShareDialog(
     onOpenInEditor: (IncomingItem) -> Unit,
     onPreviewMarkdown: (IncomingItem) -> Unit,
     onQueueAsMission: (IncomingItem) -> Unit,
+    onQueueAsMission: (IncomingItem) -> Unit,
     onOpenSavedInIde: (path: String, name: String, size: Long) -> Unit,
     onShowInFiles: (folder: String) -> Unit,
     onDismiss: () -> Unit
@@ -238,6 +239,11 @@ fun IncomingShareDialog(
                                 if (single.size > MAX_EDITOR_TEXT) step = ShareStep.ConfirmBinary else { onOpenInEditor(single); onDismiss() }
                             }
                             else -> ShareOption(Icons.Outlined.Code, L.files.incomingShare.openInCodeEditor, L.files.incomingShare.notATextFileMayNot, warn = true) { step = ShareStep.ConfirmBinary }
+                        }
+                    }
+                    if (single != null) {
+                        ShareOption(Icons.Outlined.CheckCircle, L.files.incomingShare.queueAsMission, L.files.incomingShare.queueAsMissionHint) {
+                            onQueueAsMission(single); onDismiss()
                         }
                     }
                     if (single != null) {
