@@ -1184,6 +1184,12 @@ class MainActivity : ComponentActivity() {
                                 incomingFiles?.let { items ->
                                     ai.antigem.ui.files.IncomingShareDialog(
                                         items = items,
+                                        onQueueAsMission = { item ->
+                                            ai.antigem.data.intake.OmegaIntake.queue(context, item.name, item.text, item.name) { ok, detail ->
+                                                if (ok) ai.antigem.ui.components.AppToastHelper.showToast(ai.antigem.i18n.L.files.incomingShare.queuedToTheMissionQueue)
+                                                else ai.antigem.ui.components.AppToastHelper.showToast(detail, ai.antigem.ui.components.ChatToastType.ERROR)
+                                            }
+                                        },
                                         onOpenInEditor = { item -> openIncomingInEditor(item) },
                                         onPreviewMarkdown = { item -> item.uri?.let { chatViewModel.loadMarkdownFromUri(context, it) } },
                                         onOpenSavedInIde = { path, name, size ->
