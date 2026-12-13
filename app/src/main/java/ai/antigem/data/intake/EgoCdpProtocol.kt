@@ -78,7 +78,8 @@ object EgoCdpProtocol {
         val obj = root as? JsonObject ?: return emptyMap()
         val inverted = LinkedHashMap<String, String>()
         for ((spaceName, element) in obj) {
-            val targetId = (element as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+            val prim = element as? JsonPrimitive
+            val targetId = if (prim != null && prim.isString) prim.content.takeIf { it.isNotBlank() } else null
             if (spaceName.isNotBlank() && targetId != null) {
                 inverted[targetId] = spaceName
             }
