@@ -711,4 +711,14 @@ class OmegaIntakeTest {
         assertEquals(-7, board.missions.single { it.id == "active-past" }.daysUntilDeadline)
         assertEquals("active-past", board.missions.first().id)
     }
+
+    @Test fun captureWidgetIntentActionsAreDistinctAndNonBlank() {
+        val actions = listOf(
+            ai.antigem.ui.homescreen.OmegaCaptureWidget.ACTION_OMEGA_SPEAK,
+            ai.antigem.ui.homescreen.OmegaCaptureWidget.ACTION_OMEGA_QUEUE,
+            ai.antigem.ui.homescreen.OmegaCaptureWidget.ACTION_OMEGA_EGO,
+        )
+        assertTrue(actions.all { it.isNotBlank() })
+        assertEquals(3, actions.toSet().size)
+    }
 }

@@ -169,13 +169,23 @@ class MainActivity : ComponentActivity() {
         handleVoiceCallIntent(intent)
         // the capture notification's tap: the Network page (also on a cold start, through the first page shown)
         if (ai.antigem.ui.netcap.NetFloating.handleIntent(intent)) chatViewModel.requestViewMode("NETWORK")
-        // the mission queue notification's tap: the Mission Queue page (also on a cold start, through the first page shown)
-        if (intent?.getBooleanExtra("omega_open_missions", false) == true) chatViewModel.requestViewMode("MISSIONS")
-        if (intent?.getBooleanExtra("omega_quick_voice", false) == true) {
+        // the mission queue notification / OMEGA widget taps (also on a cold start, through the first page shown)
+        if (intent?.getBooleanExtra("omega_open_missions", false) == true ||
+            intent?.action == ai.antigem.ui.homescreen.OmegaCaptureWidget.ACTION_OMEGA_QUEUE
+        ) {
+            chatViewModel.requestViewMode("MISSIONS")
+        }
+        if (intent?.getBooleanExtra("omega_quick_voice", false) == true ||
+            intent?.action == ai.antigem.ui.homescreen.OmegaCaptureWidget.ACTION_OMEGA_SPEAK
+        ) {
             pendingQuickVoice.value = true
             chatViewModel.requestViewMode("MISSIONS")
         }
-        if (intent?.getBooleanExtra("omega_open_ego", false) == true) chatViewModel.requestViewMode("EGO_BROWSER")
+        if (intent?.getBooleanExtra("omega_open_ego", false) == true ||
+            intent?.action == ai.antigem.ui.homescreen.OmegaCaptureWidget.ACTION_OMEGA_EGO
+        ) {
+            chatViewModel.requestViewMode("EGO_BROWSER")
+        }
         // Home-screen shortcuts and widgets: the chat / page / script they asked for (not again when recreated); the
         // chat list they show is kept up to date from here on
         if (savedInstanceState == null) ai.antigem.data.homescreen.HomeRouter.handle(this, chatViewModel, intent)
@@ -1522,13 +1532,23 @@ class MainActivity : ComponentActivity() {
         handleVoiceCallIntent(intent)
         // the capture notification's tap: the Network page (also on a cold start, through the first page shown)
         if (ai.antigem.ui.netcap.NetFloating.handleIntent(intent)) chatViewModel.requestViewMode("NETWORK")
-        // the mission queue notification's tap: the Mission Queue page
-        if (intent?.getBooleanExtra("omega_open_missions", false) == true) chatViewModel.requestViewMode("MISSIONS")
-        if (intent?.getBooleanExtra("omega_quick_voice", false) == true) {
+        // the mission queue notification / OMEGA widget taps
+        if (intent?.getBooleanExtra("omega_open_missions", false) == true ||
+            intent?.action == ai.antigem.ui.homescreen.OmegaCaptureWidget.ACTION_OMEGA_QUEUE
+        ) {
+            chatViewModel.requestViewMode("MISSIONS")
+        }
+        if (intent?.getBooleanExtra("omega_quick_voice", false) == true ||
+            intent?.action == ai.antigem.ui.homescreen.OmegaCaptureWidget.ACTION_OMEGA_SPEAK
+        ) {
             pendingQuickVoice.value = true
             chatViewModel.requestViewMode("MISSIONS")
         }
-        if (intent?.getBooleanExtra("omega_open_ego", false) == true) chatViewModel.requestViewMode("EGO_BROWSER")
+        if (intent?.getBooleanExtra("omega_open_ego", false) == true ||
+            intent?.action == ai.antigem.ui.homescreen.OmegaCaptureWidget.ACTION_OMEGA_EGO
+        ) {
+            chatViewModel.requestViewMode("EGO_BROWSER")
+        }
         ai.antigem.data.homescreen.HomeRouter.handle(this, chatViewModel, intent)
     }
 

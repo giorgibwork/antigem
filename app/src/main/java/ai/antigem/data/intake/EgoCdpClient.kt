@@ -66,16 +66,22 @@ class EgoCdpClient(private val port: Int = EgoCdpProtocol.DEFAULT_PORT) {
     val isSocketOpen: Boolean
         get() = webSocket != null
 
+    private fun spacesFiles(homePath: String): List<File> = listOf(
+        File(OmegaBridge.DEFAULT_SHARED_VAULT, "omega_shared/ego_android/spaces.json"),
+        File(homePath, ".ego-browser/spaces.json"),
+    )
+
     suspend fun refreshStatus(homePath: String? = null): Boolean = withContext(Dispatchers.IO) {
         val spacesByTargetId: Map<String, String> = if (homePath != null) {
-            runCatching {
-                val spacesFile = File(homePath, ".ego-browser/spaces.json")
-                if (spacesFile.isFile && spacesFile.canRead()) {
-                    EgoCdpProtocol.parseSpacesJson(spacesFile.readText())
-                } else {
-                    emptyMap()
+            buildMap {
+                spacesFiles(homePath).forEach { spacesFile ->
+                    runCatching {
+                        if (spacesFile.isFile && spacesFile.canRead()) {
+                            putAll(EgoCdpProtocol.parseSpacesJson(spacesFile.readText()))
+                        }
+                    }
                 }
-            }.getOrDefault(emptyMap())
+            }
         } else {
             _state.value.spacesByTargetId
         }
@@ -289,23 +295,24 @@ class EgoCdpClient(private val port: Int = EgoCdpProtocol.DEFAULT_PORT) {
     suspend fun killSpace(tabId: String, spaceName: String, homePath: String) {
         closeTab(tabId)
         withContext(Dispatchers.IO) {
-            runCatching {
-                val spacesFile = File(homePath, ".ego-browser/spaces.json")
-                if (spacesFile.isFile) {
-                    val parsed = try {
-                        Json.parseToJsonElement(spacesFile.readText()) as? JsonObject
-                    } catch (_: Exception) {
-                        null
-                    }
-                    if (parsed != null) {
-                        val remaining = buildJsonObject {
-                            parsed.forEach { (name, value) ->
-                                if (name != spaceName) {
-                                    put(name, value)
+            spacesFiles(homePath).forEach { spacesFile ->
+                runCatching {
+                    if (spacesFile.isFile) {
+                        val parsed = try {
+                            Json.parseToJsonElement(spacesFile.readText()) as? JsonObject
+                        } catch (_: Exception) {
+                            null
+                        }
+                        if (parsed != null) {
+                            val remaining = buildJsonObject {
+                                parsed.forEach { (name, value) ->
+                                    if (name != spaceName) {
+                                        put(name, value)
+                                    }
                                 }
                             }
+                            spacesFile.writeText(remaining.toString())
                         }
-                        spacesFile.writeText(remaining.toString())
                     }
                 }
             }

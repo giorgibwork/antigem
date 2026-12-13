@@ -47,6 +47,13 @@ class OmegaCaptureWidget : GlanceAppWidget() {
     override suspend fun providePreview(context: Context, widgetCategory: Int) {
         provideContent { OmegaCaptureContent() }
     }
+
+    companion object {
+        // Distinct actions prevent Android PendingIntent.filterEquals() from colliding the 3 buttons.
+        const val ACTION_OMEGA_SPEAK = "ai.antigem.action.OMEGA_SPEAK"
+        const val ACTION_OMEGA_QUEUE = "ai.antigem.action.OMEGA_QUEUE"
+        const val ACTION_OMEGA_EGO = "ai.antigem.action.OMEGA_EGO"
+    }
 }
 
 class OmegaCaptureWidgetReceiver : GlanceAppWidgetReceiver() {
@@ -58,15 +65,18 @@ private fun OmegaCaptureContent() {
     val ctx = LocalContext.current
 
     val speakIntent = Intent(ctx, MainActivity::class.java).apply {
+        action = OmegaCaptureWidget.ACTION_OMEGA_SPEAK
         putExtra("omega_open_missions", true)
         putExtra("omega_quick_voice", true)
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
     }
     val queueIntent = Intent(ctx, MainActivity::class.java).apply {
+        action = OmegaCaptureWidget.ACTION_OMEGA_QUEUE
         putExtra("omega_open_missions", true)
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
     }
     val egoIntent = Intent(ctx, MainActivity::class.java).apply {
+        action = OmegaCaptureWidget.ACTION_OMEGA_EGO
         putExtra("omega_open_ego", true)
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
     }
