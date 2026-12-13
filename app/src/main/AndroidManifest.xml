@@ -387,6 +387,16 @@
             android:exported="false"
             android:foregroundServiceType="microphone" />
 
+        <!-- OMEGA Persistent Mode: long-horizon (1h-24h) agent loop + sleeping watchdog -->
+        <service
+            android:name="ai.antigem.data.intake.OmegaPersistentService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Long-horizon OMEGA persistent agent loop and sleeping watchdog" />
+        </service>
+
         <!-- Network Interceptor: a VPN only for the apps the user picks; their traffic goes to the netcap engine -->
         <service
             android:name="ai.antigem.data.netcap.NetcapVpnService"

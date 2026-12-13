@@ -721,4 +721,152 @@ class OmegaIntakeTest {
         assertTrue(actions.all { it.isNotBlank() })
         assertEquals(3, actions.toSet().size)
     }
+
+    // (j) Phase 2: OMEGA Persistent Mode contract
+
+    @Test fun persistentParseStateHandlesValidAndMalformedJson() {
+        val valid = """{"active":true,"mode":"ACTIVE","mission_id":"m-1","goal":"Ship it","tier":2,"budget_minutes":720,"started_ts":1000.0,"deadline_ts":2000.0,"pass_num":2,"max_passes":6,"phase":"ACTIVE","sleep_seconds":30,"last_error":"","claim_ids":["c1","c2"],"updated_ts":1500.0}"""
+        val parsed = OmegaPersistentContract.parseState(valid)
+        assertTrue(parsed.active)
+        assertEquals("ACTIVE", parsed.mode)
+        assertEquals("m-1", parsed.missionId)
+        assertEquals("Ship it", parsed.goal)
+        assertEquals(2, parsed.tier)
+        assertEquals(720, parsed.budgetMinutes)
+        assertEquals(1000.0, parsed.startedTs, 0.001)
+        assertEquals(2000.0, parsed.deadlineTs, 0.001)
+        assertEquals(2, parsed.passNum)
+        assertEquals(6, parsed.maxPasses)
+        assertEquals("ACTIVE", parsed.phase)
+        assertEquals(30, parsed.sleepSeconds)
+        assertEquals("", parsed.lastError)
+        assertEquals(listOf("c1", "c2"), parsed.claimIds)
+        assertEquals(1500.0, parsed.updatedTs, 0.001)
+
+        // Numbers/booleans must never be accepted as strings (prim.isString gate).
+        val nonString = """{"active":true,"mode":123,"goal":true,"mission_id":42,"started_ts":"1000","budget_minutes":"240","claim_ids":[1,"c1",true,"c2"]}"""
+        val rejected = OmegaPersistentContract.parseState(nonString)
+        assertEquals("IDLE", rejected.mode)
+        assertEquals("", rejected.goal)
+        assertEquals("", rejected.missionId)
+        assertEquals(0.0, rejected.startedTs, 0.001)
+        assertEquals(240, rejected.budgetMinutes)
+        assertEquals(listOf("c1", "c2"), rejected.claimIds)
+
+        for (bad in listOf("", "   ", "not json", "[]", "123", "\"str\"", "{\"a\":}", "{}")) {
+            val fallback = OmegaPersistentContract.parseState(bad)
+            assertFalse(fallback.active)
+            assertEquals("IDLE", fallback.mode)
+            assertEquals("", fallback.missionId)
+            assertEquals("", fallback.goal)
+            assertEquals(240, fallback.budgetMinutes)
+            assertEquals(6, fallback.maxPasses)
+            assertTrue(fallback.claimIds.isEmpty())
+        }
+    }
+
+    @Test fun persistentShouldHoldWakeLockOnlyWhenActiveNotSleepingOrPaused() {
+        assertTrue(OmegaPersistentContract.shouldHoldWakeLock(PersistentState(active = true, mode = "ACTIVE")))
+        assertFalse(OmegaPersistentContract.shouldHoldWakeLock(PersistentState(active = true, mode = "SLEEPING")))
+        assertFalse(OmegaPersistentContract.shouldHoldWakeLock(PersistentState(active = true, mode = "PAUSED")))
+        assertFalse(OmegaPersistentContract.shouldHoldWakeLock(PersistentState(active = true, mode = "IDLE")))
+        assertFalse(OmegaPersistentContract.shouldHoldWakeLock(PersistentState(active = true, mode = "DONE")))
+        assertFalse(OmegaPersistentContract.shouldHoldWakeLock(PersistentState(active = true, mode = "ESCALATED")))
+        assertFalse(OmegaPersistentContract.shouldHoldWakeLock(PersistentState(active = true, mode = "STOPPED")))
+        assertFalse(OmegaPersistentContract.shouldHoldWakeLock(PersistentState(active = false, mode = "ACTIVE")))
+
+        assertTrue(OmegaPersistentContract.isRunning(PersistentState(active = true, mode = "ACTIVE")))
+        assertTrue(OmegaPersistentContract.isRunning(PersistentState(active = true, mode = "SLEEPING")))
+        assertTrue(OmegaPersistentContract.isRunning(PersistentState(active = true, mode = "PAUSED")))
+        assertFalse(OmegaPersistentContract.isRunning(PersistentState(active = true, mode = "DONE")))
+        assertFalse(OmegaPersistentContract.isRunning(PersistentState(active = true, mode = "ESCALATED")))
+        assertFalse(OmegaPersistentContract.isRunning(PersistentState(active = true, mode = "STOPPED")))
+        assertFalse(OmegaPersistentContract.isRunning(PersistentState(active = false, mode = "ACTIVE")))
+        assertFalse(OmegaPersistentContract.isRunning(PersistentState()))
+    }
+
+    @Test fun persistentFormatDurationAndElapsedVsBudget() {
+        assertEquals("1h", OmegaPersistentContract.formatDurationShort(60))
+        assertEquals("4h", OmegaPersistentContract.formatDurationShort(240))
+        assertEquals("12h", OmegaPersistentContract.formatDurationShort(720))
+        assertEquals("24h", OmegaPersistentContract.formatDurationShort(1440))
+        assertEquals("1h 30m", OmegaPersistentContract.formatDurationShort(90))
+        assertEquals("15m", OmegaPersistentContract.formatDurationShort(15))
+        assertEquals("0m", OmegaPersistentContract.formatDurationShort(0))
+        assertEquals("45m", OmegaPersistentContract.formatDurationShort(45))
+        assertEquals(listOf(60, 240, 720, 1440), OmegaPersistentContract.DURATION_PRESETS_MIN)
+
+        val state = PersistentState(active = true, mode = "ACTIVE", budgetMinutes = 240, startedTs = 1000.0)
+        assertEquals("00:14 / 04:00", OmegaPersistentContract.formatElapsedVsBudget(state, 1000.0 + 14 * 60))
+        assertEquals("00:00 / 04:00", OmegaPersistentContract.formatElapsedVsBudget(state, 500.0))
+        assertEquals("00:00 / 04:00", OmegaPersistentContract.formatElapsedVsBudget(state.copy(startedTs = 0.0), 999999.0))
+        val day = PersistentState(active = true, mode = "ACTIVE", budgetMinutes = 1440, startedTs = 0.0)
+        assertEquals("26:00 / 24:00", OmegaPersistentContract.formatElapsedVsBudget(day.copy(startedTs = 1000.0), 1000.0 + 26 * 3600))
+    }
+
+    @Test fun persistentChipLabelReflectsActiveSleepingPausedAndArmedStates() {
+        assertEquals("∞ ACTIVE · P2", OmegaPersistentContract.chipLabel(PersistentState(active = true, mode = "ACTIVE", passNum = 2), null))
+        assertEquals("∞ ACTIVE · P1", OmegaPersistentContract.chipLabel(PersistentState(active = true, mode = "ACTIVE", passNum = 0), null))
+        assertEquals("∞ SLEEPING · P3", OmegaPersistentContract.chipLabel(PersistentState(active = true, mode = "SLEEPING", passNum = 3), null))
+        assertEquals("∞ PAUSED", OmegaPersistentContract.chipLabel(PersistentState(active = true, mode = "PAUSED", passNum = 2), null))
+        assertEquals("∞ 1h", OmegaPersistentContract.chipLabel(PersistentState(), 60))
+        assertEquals("∞ 1h 30m", OmegaPersistentContract.chipLabel(PersistentState(), 90))
+        assertEquals("∞ 4h", OmegaPersistentContract.chipLabel(PersistentState(mode = "DONE"), 240))
+        assertEquals("∞", OmegaPersistentContract.chipLabel(PersistentState(), null))
+        assertEquals("∞", OmegaPersistentContract.chipLabel(PersistentState(active = false, mode = "ACTIVE", passNum = 2), null))
+    }
+
+    @Test fun persistentCommandsQuoteGoalAndIncludePersistentStateEnv() {
+        val home = Files.createTempDirectory("omega-home").toFile()
+        val vault = Files.createTempDirectory("omega-vault").toFile()
+        try {
+            val decree = File(vault, "omega_shared/exocortex/decree.py")
+            decree.parentFile.mkdirs()
+            decree.writeText("# decree\n")
+            val paths = OmegaBridge.resolve(home, vault)
+
+            assertEquals(File(paths.queueFile.parentFile, "persistent_state.json"), OmegaPersistentContract.stateFile(paths))
+            assertEquals(File(paths.sharedRoot, "queue/persistent_state.json"), OmegaPersistentContract.stateFile(paths))
+            val env = "${OmegaBridge.envPrefix(paths)} OMEGA_PERSISTENT_STATE=" +
+                OmegaIntake.shellQuote(OmegaPersistentContract.stateFile(paths).absolutePath)
+            assertEquals(env, OmegaPersistentContract.envPrefixWithState(paths))
+
+            val runner = OmegaIntake.shellQuote(File(paths.exocortexDir, "persistent_runner.py").absolutePath)
+            assertEquals(
+                "$env python3 $runner start --goal " + OmegaIntake.shellQuote("my goal") +
+                    " --budget-minutes 60 --max-passes 6 --detach",
+                OmegaPersistentContract.buildStartCommand(paths, "my goal", 60)
+            )
+            assertEquals("$env python3 $runner pause", OmegaPersistentContract.buildPauseCommand(paths))
+            assertEquals("$env python3 $runner resume", OmegaPersistentContract.buildResumeCommand(paths))
+            assertEquals("$env python3 $runner stop", OmegaPersistentContract.buildStopCommand(paths))
+
+            val tricky = OmegaPersistentContract.buildStartCommand(paths, "it's a \"test\"", 1, 99)
+            assertTrue(tricky.contains(OmegaIntake.shellQuote("it's a \"test\"")))
+            assertTrue(tricky.contains("--budget-minutes 15"))
+            assertTrue(tricky.contains("--max-passes 24"))
+            val over = OmegaPersistentContract.buildStartCommand(paths, "g", 9999, 0)
+            assertTrue(over.contains("--budget-minutes 1440"))
+            assertTrue(over.contains("--max-passes 1"))
+            assertTrue(OmegaPersistentContract.buildPauseCommand(paths).contains("OMEGA_PERSISTENT_STATE"))
+        } finally {
+            home.deleteRecursively()
+            vault.deleteRecursively()
+        }
+    }
+
+    @Test fun persistentServiceActionsAreDistinctAndNonBlank() {
+        val actions = listOf(
+            OmegaPersistentContract.ACTION_START,
+            OmegaPersistentContract.ACTION_PAUSE,
+            OmegaPersistentContract.ACTION_RESUME,
+            OmegaPersistentContract.ACTION_STOP,
+        )
+        assertTrue(actions.all { it.isNotBlank() })
+        assertEquals(4, actions.toSet().size)
+        assertEquals("ai.antigem.persistent.ACTION_START", OmegaPersistentContract.ACTION_START)
+        assertEquals("ai.antigem.persistent.ACTION_PAUSE", OmegaPersistentContract.ACTION_PAUSE)
+        assertEquals("ai.antigem.persistent.ACTION_RESUME", OmegaPersistentContract.ACTION_RESUME)
+        assertEquals("ai.antigem.persistent.ACTION_STOP", OmegaPersistentContract.ACTION_STOP)
+    }
 }

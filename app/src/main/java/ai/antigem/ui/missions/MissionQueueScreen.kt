@@ -7,6 +7,9 @@ import ai.antigem.data.intake.MissionItem
 import ai.antigem.data.intake.OmegaBridge
 import ai.antigem.data.intake.OmegaIntake
 import ai.antigem.data.intake.OmegaMissionBoard
+import ai.antigem.data.intake.OmegaPersistentContract
+import ai.antigem.data.intake.OmegaPersistentService
+import ai.antigem.data.intake.PersistentState
 import ai.antigem.ui.onboarding.OmegaApexPackCard
 import android.content.Intent
 import android.speech.RecognizerIntent
@@ -83,6 +86,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -149,20 +153,75 @@ fun MissionQueueScreen(
     var captureBusy by remember { mutableStateOf(false) }
     var captureError by remember { mutableStateOf<String?>(null) }
     var showApexPacks by remember { mutableStateOf(false) }
+    var persistentState by remember { mutableStateOf(PersistentState()) }
+    var persistentBusy by remember { mutableStateOf(false) }
+    var persistentMinutes by remember { mutableStateOf<Int?>(null) }
 
     suspend fun loadBoard() {
-        val (freshPaths, parsed) = withContext(Dispatchers.IO) {
+        val (freshPaths, parsed, persistentParsed) = withContext(Dispatchers.IO) {
             val resolved = OmegaBridge.resolve(File(OmegaIntake.homePath(context)))
             val missionsText = runCatching { resolved.queueFile.readText() }.getOrDefault("")
             val claimsText = runCatching { resolved.ledgerFile.readText() }.getOrDefault("")
-            resolved to OmegaMissionBoard.parseBoard(missionsText, claimsText)
+            val persistentText = runCatching {
+                val stateFile = OmegaPersistentContract.stateFile(resolved)
+                if (stateFile.canRead()) stateFile.readText() else ""
+            }.getOrDefault("")
+            Triple(
+                resolved,
+                OmegaMissionBoard.parseBoard(missionsText, claimsText),
+                OmegaPersistentContract.parseState(persistentText)
+            )
         }
         paths = freshPaths
         board = parsed
+        persistentState = persistentParsed
     }
 
     LaunchedEffect(isVisible) {
         if (isVisible) loadBoard()
+    }
+
+    LaunchedEffect(isVisible) {
+        while (isVisible) {
+            val fresh = withContext(Dispatchers.IO) {
+                val resolved = OmegaBridge.resolve(File(OmegaIntake.homePath(context)))
+                val stateFile = OmegaPersistentContract.stateFile(resolved)
+                val text = runCatching { if (stateFile.canRead()) stateFile.readText() else "" }.getOrDefault("")
+                OmegaPersistentContract.parseState(text)
+            }
+            persistentState = fresh
+            delay(8_000)
+        }
+    }
+
+    fun runPersistentControl(verb: String) {
+        if (persistentBusy) return
+        persistentBusy = true
+        scope.launch {
+            val command = when (verb) {
+                "resume" -> OmegaPersistentContract.buildResumeCommand(paths)
+                "stop" -> OmegaPersistentContract.buildStopCommand(paths)
+                else -> OmegaPersistentContract.buildPauseCommand(paths)
+            }
+            val result = OmegaIntake.runKernelCommandSuspend(context, "omega-persistent-$verb", command)
+            if (result.ok && verb == "stop") {
+                OmegaPersistentService.stop(context)
+            } else if (result.ok) {
+                OmegaPersistentService.start(context)
+            }
+            persistentBusy = false
+            loadBoard()
+        }
+    }
+
+    fun cyclePersistentMinutes() {
+        persistentMinutes = when (persistentMinutes) {
+            null -> 60
+            60 -> 240
+            240 -> 720
+            720 -> 1440
+            else -> null
+        }
     }
 
     fun runMissionAction(mission: MissionItem, approve: Boolean) {
@@ -195,8 +254,18 @@ fun MissionQueueScreen(
         captureBusy = true
         captureError = null
         scope.launch {
-            val command = OmegaBridge.buildDecreeCommand(paths, goal, "app")
-            val result = OmegaIntake.runKernelCommandSuspend(context, "omega-decree", command)
+            val armedMinutes = persistentMinutes
+            val result = if (armedMinutes != null) {
+                val command = OmegaPersistentContract.buildStartCommand(paths, goal, armedMinutes)
+                val persistentResult = OmegaIntake.runKernelCommandSuspend(context, "omega-persistent-start", command)
+                if (persistentResult.ok) {
+                    OmegaPersistentService.start(context)
+                }
+                persistentResult
+            } else {
+                val command = OmegaBridge.buildDecreeCommand(paths, goal, "app")
+                OmegaIntake.runKernelCommandSuspend(context, "omega-decree", command)
+            }
             captureBusy = false
             if (result.ok) {
                 draft = ""
@@ -214,8 +283,18 @@ fun MissionQueueScreen(
             captureBusy = true
             captureError = null
             scope.launch {
-                val command = OmegaBridge.buildDecreeCommand(paths, spoken, "voice")
-                val result = OmegaIntake.runKernelCommandSuspend(context, "omega-decree", command)
+                val armedMinutes = persistentMinutes
+                val result = if (armedMinutes != null) {
+                    val command = OmegaPersistentContract.buildStartCommand(paths, spoken, armedMinutes)
+                    val persistentResult = OmegaIntake.runKernelCommandSuspend(context, "omega-persistent-start", command)
+                    if (persistentResult.ok) {
+                        OmegaPersistentService.start(context)
+                    }
+                    persistentResult
+                } else {
+                    val command = OmegaBridge.buildDecreeCommand(paths, spoken, "voice")
+                    OmegaIntake.runKernelCommandSuspend(context, "omega-decree", command)
+                }
                 captureBusy = false
                 if (result.ok) {
                     draft = ""
@@ -347,6 +426,123 @@ fun MissionQueueScreen(
                 .fillMaxWidth()
                 .weight(1f)
         ) {
+            if (persistentState.mode != "IDLE") {
+                val persistentPillColor = when (persistentState.mode) {
+                    "ACTIVE" -> AccentCyan
+                    "SLEEPING" -> Color(0xFFA78BFA)
+                    "PAUSED" -> Tier1Amber
+                    "DONE" -> Tier0Emerald
+                    "ESCALATED" -> Tier2Crimson
+                    else -> TextSecondary
+                }
+                val persistentNowSec = System.currentTimeMillis() / 1000.0
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = BgSurface1,
+                    border = BorderStroke(1.dp, persistentPillColor.copy(alpha = 0.5f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50.dp))
+                                    .background(persistentPillColor.copy(alpha = 0.12f))
+                                    .border(1.dp, persistentPillColor, RoundedCornerShape(50.dp))
+                                    .padding(horizontal = 9.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = "∞ ${persistentState.mode}",
+                                    color = persistentPillColor,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = OmegaPersistentContract.formatElapsedVsBudget(persistentState, persistentNowSec),
+                                color = TextPrimary,
+                                fontSize = 13.sp,
+                                fontFamily = FontFamily.Monospace
+                            )
+                            Spacer(modifier = Modifier.weight(1f))
+                            Text(
+                                text = "Pass ${persistentState.passNum}/${persistentState.maxPasses}",
+                                color = TextSecondary,
+                                fontSize = 12.sp
+                            )
+                        }
+                        if (persistentState.goal.isNotBlank()) {
+                            Text(
+                                text = persistentState.goal,
+                                color = TextPrimary,
+                                fontSize = 13.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (persistentState.mode == "ESCALATED" && persistentState.lastError.isNotBlank()) {
+                            Text(
+                                text = persistentState.lastError,
+                                color = Tier2Crimson,
+                                fontSize = 12.sp,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (persistentState.mode == "ACTIVE" || persistentState.mode == "SLEEPING" || persistentState.mode == "PAUSED") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                if (persistentState.mode == "PAUSED") {
+                                    Button(
+                                        onClick = { runPersistentControl("resume") },
+                                        enabled = !persistentBusy,
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = AccentCyan,
+                                            contentColor = Color.Black
+                                        ),
+                                        modifier = Modifier.weight(1f).height(40.dp)
+                                    ) {
+                                        Text(text = "Resume", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                } else {
+                                    Button(
+                                        onClick = { runPersistentControl("pause") },
+                                        enabled = !persistentBusy,
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = AccentCyan,
+                                            contentColor = Color.Black
+                                        ),
+                                        modifier = Modifier.weight(1f).height(40.dp)
+                                    ) {
+                                        Text(text = "Pause", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                                OutlinedButton(
+                                    onClick = { runPersistentControl("stop") },
+                                    enabled = !persistentBusy,
+                                    border = BorderStroke(1.dp, Tier2Crimson),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = BgSurface2,
+                                        contentColor = Tier2Crimson
+                                    ),
+                                    modifier = Modifier.weight(1f).height(40.dp)
+                                ) {
+                                    Text(text = "Stop", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // Completion card
             Surface(
                 shape = RoundedCornerShape(14.dp),
@@ -610,6 +806,22 @@ fun MissionQueueScreen(
                             modifier = Modifier.size(20.dp)
                         )
                     }
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50.dp))
+                        .background(if (persistentMinutes != null) AccentCyan.copy(alpha = 0.18f) else BgSurface2)
+                        .border(1.dp, if (persistentMinutes != null) AccentCyan else StrokeSubtle, RoundedCornerShape(50.dp))
+                        .clickable { cyclePersistentMinutes() }
+                        .padding(horizontal = 10.dp, vertical = 9.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = persistentMinutes?.let { "∞ ${OmegaPersistentContract.formatDurationShort(it)}" } ?: "∞",
+                        color = if (persistentMinutes != null) AccentCyan else TextSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
                 Box(
                     modifier = Modifier

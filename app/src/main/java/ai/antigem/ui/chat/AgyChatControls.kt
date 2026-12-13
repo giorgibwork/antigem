@@ -1,6 +1,8 @@
 package ai.antigem.ui.chat
 
+import android.content.Context
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AllInclusive
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.DataUsage
 import androidx.compose.material.icons.outlined.FolderOpen
@@ -25,9 +28,12 @@ import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -36,16 +42,23 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ai.antigem.data.intake.OmegaBridge
+import ai.antigem.data.intake.OmegaIntake
+import ai.antigem.data.intake.OmegaPersistentContract
+import ai.antigem.data.intake.OmegaPersistentService
+import ai.antigem.data.intake.PersistentState
 import ai.antigem.data.remote.AgyHubClient
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AiModel
@@ -59,6 +72,11 @@ import ai.antigem.ui.claude.UsageBar
 import ai.antigem.ui.claude.usageColor
 import ai.antigem.ui.components.AgyAccent
 import exa.language_server_pb.ContextWindowUsage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 
 /** Antigravity's command permission presets, as Settings → Commands & Permissions sets them. */
 private enum class AgyPreset { DEFAULT, FULL_MACHINE, TURBO, CUSTOM }
@@ -166,6 +184,17 @@ fun AgyControlsStrip(
     var levelSheet by remember { mutableStateOf(false) }
     var contextDialog by remember { mutableStateOf(false) }
     var browserDialog by remember { mutableStateOf(false) }
+    val androidContext = LocalContext.current
+    val persistentScope = rememberCoroutineScope()
+    var persistentState by remember { mutableStateOf(PersistentState()) }
+    var persistentDialog by remember { mutableStateOf(false) }
+    var armedMinutes by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            persistentState = loadPersistentState(androidContext)
+            delay(8_000)
+        }
+    }
 
     val model = models.firstOrNull { it.id == selectedId }
     val levels = remember(models, model?.groupKey) {
@@ -179,7 +208,9 @@ fun AgyControlsStrip(
     ai.antigem.ui.agents.AgyUpdateDialog(hubOnline) { viewModel.requestSettingsSection("AGY_CLI") }
     // Browser chip: agy's own web page for local chats (a cloud chat runs in Google's cloud)
     val browserChip = !isCloud
-    if (preset == null && (model == null || levels.size < 2) && usage == null && !browserChip && !PromptNav.available) return
+    // Persistent chip: the local OMEGA kernel loop (also local-only, like the browser chip)
+    val persistentChip = !isCloud
+    if (preset == null && (model == null || levels.size < 2) && usage == null && !browserChip && !persistentChip && !PromptNav.available) return
 
     Row(
         modifier = modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 4.dp),
@@ -202,6 +233,21 @@ fun AgyControlsStrip(
                 color = AgyAccent,
                 highlighted = true,
                 onClick = { levelSheet = true }
+            )
+        }
+        if (persistentChip) {
+            val persistentColor = when {
+                persistentState.active && persistentState.mode == "ACTIVE" -> Color(0xFF22D3EE)
+                persistentState.active && persistentState.mode == "SLEEPING" -> Color(0xFFA78BFA)
+                persistentState.active && persistentState.mode == "PAUSED" -> Color(0xFFF59E0B)
+                else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
+            }
+            ControlChip(
+                text = OmegaPersistentContract.chipLabel(persistentState, armedMinutes),
+                icon = Icons.Outlined.AllInclusive,
+                color = persistentColor,
+                highlighted = persistentState.active,
+                onClick = { persistentDialog = true }
             )
         }
         usage?.let { u ->
@@ -276,6 +322,181 @@ fun AgyControlsStrip(
         val cascadeId = viewModel.currentConversation.value?.id?.takeIf { viewModel.messages.value.isNotEmpty() }
         AgyBrowserDialog(cascadeId) { browserDialog = false }
     }
+
+    if (persistentDialog) {
+        OmegaPersistentDialog(
+            state = persistentState,
+            onDismiss = { persistentDialog = false },
+            onStart = { goal, minutes ->
+                persistentScope.launch {
+                    val pathsNow = OmegaBridge.resolve(File(OmegaIntake.homePath(androidContext)))
+                    OmegaIntake.runKernelCommandSuspend(
+                        androidContext,
+                        "omega-persistent-start",
+                        OmegaPersistentContract.buildStartCommand(pathsNow, goal, minutes)
+                    )
+                    OmegaPersistentService.start(androidContext)
+                    armedMinutes = null
+                    persistentState = loadPersistentState(androidContext)
+                }
+            },
+            onPause = {
+                persistentScope.launch {
+                    val pathsNow = OmegaBridge.resolve(File(OmegaIntake.homePath(androidContext)))
+                    OmegaIntake.runKernelCommandSuspend(
+                        androidContext,
+                        "omega-persistent-pause",
+                        OmegaPersistentContract.buildPauseCommand(pathsNow)
+                    )
+                    OmegaPersistentService.start(androidContext)
+                    persistentState = loadPersistentState(androidContext)
+                }
+            },
+            onResume = {
+                persistentScope.launch {
+                    val pathsNow = OmegaBridge.resolve(File(OmegaIntake.homePath(androidContext)))
+                    OmegaIntake.runKernelCommandSuspend(
+                        androidContext,
+                        "omega-persistent-resume",
+                        OmegaPersistentContract.buildResumeCommand(pathsNow)
+                    )
+                    OmegaPersistentService.start(androidContext)
+                    persistentState = loadPersistentState(androidContext)
+                }
+            },
+            onStop = {
+                persistentScope.launch {
+                    val pathsNow = OmegaBridge.resolve(File(OmegaIntake.homePath(androidContext)))
+                    OmegaIntake.runKernelCommandSuspend(
+                        androidContext,
+                        "omega-persistent-stop",
+                        OmegaPersistentContract.buildStopCommand(pathsNow)
+                    )
+                    OmegaPersistentService.stop(androidContext)
+                    persistentState = loadPersistentState(androidContext)
+                }
+            },
+            onOpenMissions = {
+                persistentDialog = false
+                viewModel.requestViewMode("MISSIONS")
+            }
+        )
+    }
+}
+
+private suspend fun loadPersistentState(context: Context): PersistentState {
+    val paths = OmegaBridge.resolve(File(OmegaIntake.homePath(context)))
+    val file = OmegaPersistentContract.stateFile(paths)
+    return withContext(Dispatchers.IO) {
+        val text = runCatching { if (file.canRead()) file.readText() else "" }.getOrDefault("")
+        OmegaPersistentContract.parseState(text)
+    }
+}
+
+/** OMEGA Persistent Mode ∞ dialog: live status, deadline presets, goal and 1-tap controls. */
+@Composable
+private fun OmegaPersistentDialog(
+    state: PersistentState,
+    onDismiss: () -> Unit,
+    onStart: (goal: String, minutes: Int) -> Unit,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+    onStop: () -> Unit,
+    onOpenMissions: () -> Unit
+) {
+    var goalText by remember { mutableStateOf("") }
+    var selectedMinutes by remember { mutableStateOf(240) }
+    val running = OmegaPersistentContract.isRunning(state)
+    val nowSec = System.currentTimeMillis() / 1000.0
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = { Text("OMEGA Persistent Mode ∞", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("Status: ${state.mode}", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                if (state.mode != "IDLE") {
+                    Text(
+                        text = "${OmegaPersistentContract.formatElapsedVsBudget(state, nowSec)} · Pass ${state.passNum}/${state.maxPasses}",
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
+                    )
+                    if (state.goal.isNotBlank()) {
+                        Text(state.goal, fontSize = 13.sp)
+                    }
+                    if (state.lastError.isNotBlank()) {
+                        Text(
+                            text = state.lastError,
+                            fontSize = 12.sp,
+                            color = Color(0xFFF43F5E)
+                        )
+                    }
+                } else {
+                    Text(
+                        text = "No persistent mission running. Pick a deadline and a goal to start a 1h–24h ∞ loop.",
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
+                    )
+                }
+                if (running) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (state.mode == "PAUSED") {
+                            Button(onClick = onResume, modifier = Modifier.weight(1f)) { Text("Resume") }
+                        } else {
+                            Button(onClick = onPause, modifier = Modifier.weight(1f)) { Text("Pause") }
+                        }
+                        OutlinedButton(onClick = onStop, modifier = Modifier.weight(1f)) { Text("Stop") }
+                    }
+                    OutlinedButton(onClick = onOpenMissions, modifier = Modifier.fillMaxWidth()) { Text("Open Missions") }
+                } else {
+                    Text("Deadline", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OmegaPersistentContract.DURATION_PRESETS_MIN.forEach { minutes ->
+                            val selected = minutes == selectedMinutes
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50.dp))
+                                    .background(if (selected) Color(0xFF22D3EE).copy(alpha = 0.18f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                                    .clickable { selectedMinutes = minutes }
+                                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = OmegaPersistentContract.formatDurationShort(minutes),
+                                    fontSize = 13.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (selected) Color(0xFF22D3EE) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
+                                )
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = goalText,
+                        onValueChange = { goalText = it },
+                        label = { Text("Goal") },
+                        modifier = Modifier.fillMaxWidth(),
+                        maxLines = 4
+                    )
+                    Button(
+                        onClick = { onStart(goalText.trim(), selectedMinutes) },
+                        enabled = goalText.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Start ∞")
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(L.common.close) }
+        }
+    )
 }
 
 /** Signal-style meter: [filled] of [total] bars (decoration: the option's title names the level). */
