@@ -7,6 +7,7 @@ import ai.antigem.data.intake.MissionItem
 import ai.antigem.data.intake.OmegaBridge
 import ai.antigem.data.intake.OmegaIntake
 import ai.antigem.data.intake.OmegaMissionBoard
+import ai.antigem.ui.onboarding.OmegaApexPackCard
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -35,6 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Send
@@ -44,6 +46,7 @@ import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -52,6 +55,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -137,6 +141,7 @@ fun MissionQueueScreen(
     var draft by remember { mutableStateOf("") }
     var captureBusy by remember { mutableStateOf(false) }
     var captureError by remember { mutableStateOf<String?>(null) }
+    var showApexPacks by remember { mutableStateOf(false) }
 
     suspend fun loadBoard() {
         val (freshPaths, parsed) = withContext(Dispatchers.IO) {
@@ -242,6 +247,23 @@ fun MissionQueueScreen(
                 )
             }
             Spacer(modifier = Modifier.weight(1f))
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50.dp))
+                    .background(BgSurface1)
+                    .border(1.dp, AccentCyan, RoundedCornerShape(50.dp))
+                    .clickable { showApexPacks = true }
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Packs",
+                    color = AccentCyan,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Spacer(modifier = Modifier.width(4.dp))
             IconButton(onClick = { scope.launch { loadBoard() } }) {
                 Icon(
                     imageVector = Icons.Outlined.Refresh,
@@ -532,6 +554,28 @@ fun MissionQueueScreen(
                 )
             }
         }
+    }
+
+    if (showApexPacks) {
+        AlertDialog(
+            onDismissRequest = { showApexPacks = false },
+            containerColor = BgSurface1,
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    OmegaApexPackCard()
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showApexPacks = false }) {
+                    Text(
+                        text = "Close",
+                        color = AccentCyan,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        )
     }
 }
 

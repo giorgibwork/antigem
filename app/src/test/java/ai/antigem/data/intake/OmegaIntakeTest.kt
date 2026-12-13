@@ -555,4 +555,69 @@ class OmegaIntakeTest {
         assertTrue(cmd.contains("--disable-blink-features=AutomationControlled"))
         assertTrue(cmd.contains("--user-data-dir='/data/user/0/ai.antidev/files/home/.agent-browser-profile'"))
     }
+
+    // (h) OmegaApexPack
+
+    @Test fun apexPackEmptySelectionReturnsSkipMarker() {
+        assertEquals(
+            "echo '[APEX_PACK_SKIP] nothing selected'",
+            OmegaApexPack.buildInstallCommand(emptySet(), "/data/home")
+        )
+    }
+
+    @Test fun apexPackDefaultSelectionCommandContainsAllPacks() {
+        val cmd = OmegaApexPack.buildInstallCommand(
+            OmegaApexPack.defaultSelection(),
+            "/data/home",
+            "/sdcard/Documents/OmegaVault"
+        )
+        assertTrue(cmd.contains("chromium"))
+        assertTrue(cmd.contains("ripgrep"))
+        assertTrue(cmd.contains("scrapling"))
+        assertTrue(cmd.contains("opencode"))
+        assertTrue(cmd.contains("omega_shared"))
+        assertTrue(cmd.contains("[APEX_PACK_DONE]"))
+    }
+
+    @Test fun apexPackSinglePackCliWeaponsOnlyIncludesRipgrepJqAndOmitsChromiumScrapling() {
+        val cmd = OmegaApexPack.buildInstallCommand(
+            setOf(ApexPackId.CLI_WEAPONS),
+            "/data/home",
+            "/sdcard/Documents/OmegaVault"
+        )
+        assertTrue(cmd.contains("ripgrep"))
+        assertTrue(cmd.contains("jq"))
+        assertFalse(cmd.contains("chromium"))
+        assertFalse(cmd.contains("scrapling"))
+        assertFalse(cmd.contains("omega_shared"))
+        assertFalse(cmd.contains("opencode"))
+    }
+
+    @Test fun apexPackProbeInstalledDetectsSimulatedUsrBinAndSharedBridge() {
+        val root = Files.createTempDirectory("apex-probe-root").toFile()
+        val vault = Files.createTempDirectory("apex-probe-vault").toFile()
+        try {
+            val home = File(root, "home")
+            home.mkdirs()
+            val usrBin = File(root, "usr/bin")
+            usrBin.mkdirs()
+            File(usrBin, "chromium-browser").writeText("")
+            File(usrBin, "rg").writeText("")
+            File(usrBin, "jq").writeText("")
+            File(usrBin, "opencode").writeText("")
+            val decree = File(vault, "omega_shared/exocortex/decree.py")
+            decree.parentFile.mkdirs()
+            decree.writeText("# decree\n")
+
+            val probe = OmegaApexPack.probeInstalled(home, vault)
+            assertTrue(probe[ApexPackId.SHARED_BRIDGE] == true)
+            assertTrue(probe[ApexPackId.CHROMIUM_EGO] == true)
+            assertTrue(probe[ApexPackId.CLI_WEAPONS] == true)
+            assertTrue(probe[ApexPackId.FREE_CODER] == true)
+            assertFalse(probe[ApexPackId.RESEARCH_PYTHON] == true)
+        } finally {
+            root.deleteRecursively()
+            vault.deleteRecursively()
+        }
+    }
 }

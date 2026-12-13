@@ -359,7 +359,11 @@ internal fun LinuxSetupStep(
                         )
                     }
                 ) {
-                    if (!chroot) InstallSteps(state, done = true)
+                    if (!chroot) {
+                        InstallSteps(state, done = true)
+                        Spacer(Modifier.height(14.dp))
+                        OmegaApexPackCard(modifier = Modifier.staggerIn(3))
+                    }
                     (state as? LocalInstallerState.Success)?.totalDiskUsageFormatted?.takeIf { it.isNotBlank() }?.let { used ->
                         Spacer(Modifier.height(12.dp))
                         Text(
