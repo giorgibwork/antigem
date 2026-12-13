@@ -124,7 +124,8 @@ fun EgoBrowserScreen(
 
     LaunchedEffect(isVisible) {
         if (isVisible) {
-            val ok = client.refreshStatus()
+            val home = OmegaIntake.homePath(context)
+            val ok = client.refreshStatus(home)
             if (ok && !client.isSocketOpen) {
                 (client.state.value.activeTab ?: client.state.value.tabs.firstOrNull())?.let { client.connectTab(it) }
             }
@@ -253,6 +254,7 @@ fun EgoBrowserScreen(
             val activeTabId = state.activeTab?.id
             state.tabs.forEach { tab ->
                 val isActive = tab.id == activeTabId
+                val spaceName = state.spacesByTargetId[tab.id]
                 val label = tab.title.ifBlank {
                     tab.url.substringAfter("://").substringBefore("/").ifBlank { "Tab" }
                 }
@@ -278,14 +280,41 @@ fun EgoBrowserScreen(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (state.tabs.size > 1) {
+                    if (spaceName != null) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50.dp))
+                                .background(EgoEmerald.copy(alpha = 0.15f))
+                                .border(1.dp, EgoEmerald, RoundedCornerShape(50.dp))
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "AGENT·$spaceName",
+                                color = EgoEmerald,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    if (state.tabs.size > 1 || spaceName != null) {
                         Icon(
                             imageVector = Icons.Outlined.Close,
                             contentDescription = "Close tab",
                             tint = EgoTextSecondary,
                             modifier = Modifier
                                 .size(14.dp)
-                                .clickable { scope.launch { client.closeTab(tab.id) } },
+                                .clickable {
+                                    scope.launch {
+                                        val currentSpaceName = spaceName
+                                        if (currentSpaceName != null) {
+                                            client.killSpace(tab.id, currentSpaceName, OmegaIntake.homePath(context))
+                                        } else {
+                                            client.closeTab(tab.id)
+                                        }
+                                    }
+                                },
                         )
                     }
                 }
@@ -396,7 +425,7 @@ fun EgoBrowserScreen(
                                                 "ego-chromium-start",
                                                 EgoCdpProtocol.buildChromiumLaunchCommand(home),
                                             )
-                                            if (client.refreshStatus()) {
+                                            if (client.refreshStatus(home)) {
                                                 client.state.value.tabs.firstOrNull()?.let {
                                                     client.connectTab(it)
                                                 }
@@ -429,7 +458,8 @@ fun EgoBrowserScreen(
                         OutlinedButton(
                             onClick = {
                                 scope.launch {
-                                    if (client.refreshStatus()) {
+                                    val home = OmegaIntake.homePath(context)
+                                    if (client.refreshStatus(home)) {
                                         client.state.value.tabs.firstOrNull()?.let {
                                             client.connectTab(it)
                                         }

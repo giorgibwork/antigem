@@ -620,4 +620,95 @@ class OmegaIntakeTest {
             vault.deleteRecursively()
         }
     }
+
+    // (i) Phase 2: deadline math, deadline sync, Ego Agent Spaces
+
+    @Test fun daysUntilDeadlineAndOverdueActiveMissionsFloatToTopWithAccurateOverdueCount() {
+        assertEquals(-5, OmegaMissionBoard.daysUntilDeadline("2026-12-08", "2026-12-13"))
+        assertEquals(0, OmegaMissionBoard.daysUntilDeadline("2026-12-13", "2026-12-13"))
+        assertEquals(7, OmegaMissionBoard.daysUntilDeadline("2026-12-20T09:00:00", "2026-12-13"))
+        assertNull(OmegaMissionBoard.daysUntilDeadline(null, "2026-12-13"))
+        assertNull(OmegaMissionBoard.daysUntilDeadline("", "2026-12-13"))
+        assertNull(OmegaMissionBoard.daysUntilDeadline("not-a-date", "2026-12-13"))
+        assertNull(OmegaMissionBoard.daysUntilDeadline("2026-12-08", "garbage"))
+
+        val json = """
+            [
+              {"id":"future","goal":"Future","tier":0,"status":"queued","created":"2026-12-12","deadline":"2026-12-20"},
+              {"id":"overdue-old","goal":"Old overdue","tier":0,"status":"queued","created":"2026-12-10","deadline":"2026-12-08"},
+              {"id":"progress-overdue","goal":"Running overdue","tier":1,"status":"in_progress","created":"2026-12-11","deadline":"2026-12-11"},
+              {"id":"esc-overdue","goal":"Escalated overdue","tier":1,"status":"escalated","created":"2026-12-09","deadline":"2026-12-01"},
+              {"id":"esc-new","goal":"Escalated no deadline","tier":0,"status":"escalated","created":"2026-12-12"}
+            ]
+        """.trimIndent()
+        val board = OmegaMissionBoard.parseBoard(json, "", todayIso = "2026-12-13")
+        assertEquals(3, board.overdueCount)
+        assertEquals(listOf("esc-overdue", "overdue-old", "progress-overdue"), board.missions.take(3).map { it.id })
+        assertEquals(-12, board.missions.single { it.id == "esc-overdue" }.daysUntilDeadline)
+        assertEquals(-5, board.missions.single { it.id == "overdue-old" }.daysUntilDeadline)
+        assertEquals(-2, board.missions.single { it.id == "progress-overdue" }.daysUntilDeadline)
+        assertEquals(7, board.missions.single { it.id == "future" }.daysUntilDeadline)
+        assertNull(board.missions.single { it.id == "esc-new" }.daysUntilDeadline)
+    }
+
+    @Test fun bridgeDeadlineSyncCommandContainsDeadlineSyncAndQueueEnv() {
+        val home = Files.createTempDirectory("omega-home").toFile()
+        val vault = Files.createTempDirectory("omega-vault").toFile()
+        try {
+            val decree = File(vault, "omega_shared/exocortex/decree.py")
+            decree.parentFile.mkdirs()
+            decree.writeText("# decree\n")
+            val paths = OmegaBridge.resolve(home, vault)
+            val cmd = OmegaBridge.buildDeadlineSyncCommand(paths)
+            assertTrue(cmd.contains("deadline_sync.py"))
+            assertTrue(cmd.contains("OMEGA_QUEUE"))
+            assertEquals(
+                "${OmegaBridge.envPrefix(paths)} python3 " +
+                    OmegaIntake.shellQuote(File(paths.exocortexDir, "deadline_sync.py").absolutePath),
+                cmd
+            )
+        } finally {
+            home.deleteRecursively()
+            vault.deleteRecursively()
+        }
+    }
+
+    @Test fun egoParseSpacesJsonInvertsMapAndHandlesMalformedSafely() {
+        assertEquals(mapOf("T1" to "agent-1"), EgoCdpProtocol.parseSpacesJson("""{"agent-1":"T1"}"""))
+        assertEquals(
+            mapOf("T1" to "agent-1", "T2" to "agent-2"),
+            EgoCdpProtocol.parseSpacesJson("""{"agent-1":"T1","agent-2":"T2"}""")
+        )
+        assertTrue(EgoCdpProtocol.parseSpacesJson("").isEmpty())
+        assertTrue(EgoCdpProtocol.parseSpacesJson("not json").isEmpty())
+        assertTrue(EgoCdpProtocol.parseSpacesJson("{bad").isEmpty())
+        assertTrue(EgoCdpProtocol.parseSpacesJson("""["agent-1"]""").isEmpty())
+        assertTrue(EgoCdpProtocol.parseSpacesJson("""{"agent-1":123}""").isEmpty())
+    }
+
+    @Test fun egoBuildChromiumLaunchCommandIncludesAutoInstallGuard() {
+        val cmd = EgoCdpProtocol.buildChromiumLaunchCommand("/data/user/0/ai.antidev/files/home", 19333)
+        assertTrue(cmd.contains("pkg install -y x11-repo"))
+        assertTrue(cmd.contains("pkg update -y"))
+        assertTrue(cmd.contains("pkg install -y chromium nodejs-lts curl"))
+        assertTrue(cmd.contains("chromium"))
+        assertTrue(cmd.contains("command -v chromium-browser"))
+        assertTrue(cmd.contains("--remote-debugging-port=19333"))
+    }
+
+    @Test fun parseBoardDoesNotMarkDeliveredOrRejectedPastDeadlineAsOverdue() {
+        val json = """
+            [
+              {"id":"done-past","goal":"Done past deadline","tier":0,"status":"delivered","created":"2026-12-01","deadline":"2026-12-05"},
+              {"id":"rej-past","goal":"Rejected past deadline","tier":0,"status":"rejected","created":"2026-12-02","deadline":"2026-12-04"},
+              {"id":"active-past","goal":"Active past deadline","tier":0,"status":"queued","created":"2026-12-03","deadline":"2026-12-06"}
+            ]
+        """.trimIndent()
+        val board = OmegaMissionBoard.parseBoard(json, "", todayIso = "2026-12-13")
+        assertEquals(1, board.overdueCount)
+        assertEquals(-8, board.missions.single { it.id == "done-past" }.daysUntilDeadline)
+        assertEquals(-9, board.missions.single { it.id == "rej-past" }.daysUntilDeadline)
+        assertEquals(-7, board.missions.single { it.id == "active-past" }.daysUntilDeadline)
+        assertEquals("active-past", board.missions.first().id)
+    }
 }

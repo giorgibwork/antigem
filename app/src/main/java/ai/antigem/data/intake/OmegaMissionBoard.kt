@@ -30,7 +30,8 @@ data class MissionItem(
     val budgetMinutes: Int,
     val attempts: Int,
     val evidenceIds: List<String>,
-    val notes: List<String>
+    val notes: List<String>,
+    val daysUntilDeadline: Int? = null
 )
 
 data class MissionBoardSummary(
@@ -44,7 +45,8 @@ data class MissionBoardSummary(
     val rejected: Int,
     val completionPct: Int,
     val missions: List<MissionItem>,
-    val claimsById: Map<String, ClaimReceipt>
+    val claimsById: Map<String, ClaimReceipt>,
+    val overdueCount: Int = 0
 )
 
 enum class MissionFilter { ALL, NEEDS_TAP, ACTIVE, DELIVERED, FAILED }
@@ -101,7 +103,18 @@ object OmegaMissionBoard {
         return out
     }
 
-    fun parseBoard(missionsJson: String, claimsJsonl: String): MissionBoardSummary {
+    fun daysUntilDeadline(deadline: String?, todayIso: String = java.time.LocalDate.now().toString()): Int? {
+        val deadlineText = deadline?.trim()?.take(10).orEmpty()
+        val todayText = todayIso.trim().take(10)
+        if (deadlineText.isBlank() || todayText.isBlank()) return null
+        return runCatching {
+            val dl = java.time.LocalDate.parse(deadlineText)
+            val today = java.time.LocalDate.parse(todayText)
+            java.time.temporal.ChronoUnit.DAYS.between(today, dl).toInt()
+        }.getOrNull()
+    }
+
+    fun parseBoard(missionsJson: String, claimsJsonl: String, todayIso: String = java.time.LocalDate.now().toString()): MissionBoardSummary {
         val claims = parseClaims(claimsJsonl)
         if (missionsJson.isBlank()) return emptySummary.copy(claimsById = claims)
         return try {
@@ -139,14 +152,24 @@ object OmegaMissionBoard {
                         budgetMinutes = obj.int("budget_minutes") ?: 60,
                         attempts = obj.int("attempts") ?: 0,
                         evidenceIds = evidenceIds,
-                        notes = notes
+                        notes = notes,
+                        daysUntilDeadline = daysUntilDeadline(deadline, todayIso)
                     )
                 )
             }
             val sorted = missions.sortedWith(
-                compareBy<MissionItem> { priorityRank(it.status, it.tier) }
+                compareBy<MissionItem> { priorityRank(it) }
+                    .thenBy { mission ->
+                        mission.daysUntilDeadline?.takeIf { days ->
+                            mission.status in setOf("queued", "in_progress", "escalated") && days < 0
+                        } ?: Int.MAX_VALUE
+                    }
                     .thenByDescending { it.created }
             )
+            val overdueCount = missions.count { mission ->
+                mission.status in setOf("queued", "in_progress", "escalated") &&
+                    (mission.daysUntilDeadline != null && mission.daysUntilDeadline < 0)
+            }
             val delivered = missions.count { it.status == "delivered" }
             val inProgress = missions.count { it.status == "in_progress" }
             val queuedTier0 = missions.count { it.status == "queued" && it.tier <= 0 }
@@ -168,11 +191,20 @@ object OmegaMissionBoard {
                 rejected = rejected,
                 completionPct = completionPct,
                 missions = sorted,
-                claimsById = claims
+                claimsById = claims,
+                overdueCount = overdueCount
             )
         } catch (e: Exception) {
             emptySummary.copy(claimsById = claims)
         }
+    }
+
+    private fun priorityRank(mission: MissionItem): Int {
+        val days = mission.daysUntilDeadline
+        if (mission.status in setOf("queued", "in_progress", "escalated") && days != null && days < 0) {
+            return -1
+        }
+        return priorityRank(mission.status, mission.tier)
     }
 
     private fun priorityRank(status: String, tier: Int): Int = when {

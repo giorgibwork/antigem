@@ -66,6 +66,8 @@ class MainActivity : ComponentActivity() {
 
     private val chatViewModel: ChatViewModel by lazy { ChatViewModelHolder.get(application) }
 
+    private val pendingQuickVoice = kotlinx.coroutines.flow.MutableStateFlow(false)
+
     /** A two-finger tap anywhere opens/closes the page overview (only while the overview is in use, see setContent). */
     private val twoFingerTaps = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     @Volatile private var twoFingerTapEnabled = false
@@ -169,6 +171,11 @@ class MainActivity : ComponentActivity() {
         if (ai.antigem.ui.netcap.NetFloating.handleIntent(intent)) chatViewModel.requestViewMode("NETWORK")
         // the mission queue notification's tap: the Mission Queue page (also on a cold start, through the first page shown)
         if (intent?.getBooleanExtra("omega_open_missions", false) == true) chatViewModel.requestViewMode("MISSIONS")
+        if (intent?.getBooleanExtra("omega_quick_voice", false) == true) {
+            pendingQuickVoice.value = true
+            chatViewModel.requestViewMode("MISSIONS")
+        }
+        if (intent?.getBooleanExtra("omega_open_ego", false) == true) chatViewModel.requestViewMode("EGO_BROWSER")
         // Home-screen shortcuts and widgets: the chat / page / script they asked for (not again when recreated); the
         // chat list they show is kept up to date from here on
         if (savedInstanceState == null) ai.antigem.data.homescreen.HomeRouter.handle(this, chatViewModel, intent)
@@ -225,6 +232,7 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(themeMode) { ai.antigem.theme.ThemeManager.syncSystemNightMode(themeMode) }
 
             val requestedMode by chatViewModel.requestedViewMode.collectAsState()
+            val quickVoiceWanted by pendingQuickVoice.collectAsState()
             val initialViewMode = remember {
                 when (chatViewModel.requestedViewMode.value) {
                     "IDE" -> AppViewMode.IDE
@@ -988,7 +996,9 @@ class MainActivity : ComponentActivity() {
                                                 ai.antigem.data.run.RunPanel.chatHandoff.value = text
                                                 previousViewMode = currentViewMode
                                                 currentViewMode = AppViewMode.CHAT
-                                            }
+                                            },
+                                            autoStartVoice = quickVoiceWanted,
+                                            onVoiceHandled = { pendingQuickVoice.value = false }
                                         )
                                     }
                                 }
@@ -1514,6 +1524,11 @@ class MainActivity : ComponentActivity() {
         if (ai.antigem.ui.netcap.NetFloating.handleIntent(intent)) chatViewModel.requestViewMode("NETWORK")
         // the mission queue notification's tap: the Mission Queue page
         if (intent?.getBooleanExtra("omega_open_missions", false) == true) chatViewModel.requestViewMode("MISSIONS")
+        if (intent?.getBooleanExtra("omega_quick_voice", false) == true) {
+            pendingQuickVoice.value = true
+            chatViewModel.requestViewMode("MISSIONS")
+        }
+        if (intent?.getBooleanExtra("omega_open_ego", false) == true) chatViewModel.requestViewMode("EGO_BROWSER")
         ai.antigem.data.homescreen.HomeRouter.handle(this, chatViewModel, intent)
     }
 

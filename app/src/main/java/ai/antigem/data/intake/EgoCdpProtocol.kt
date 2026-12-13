@@ -68,6 +68,24 @@ object EgoCdpProtocol {
         }
     }
 
+    fun parseSpacesJson(jsonText: String): Map<String, String> {
+        if (jsonText.isBlank()) return emptyMap()
+        val root = try {
+            Json.parseToJsonElement(jsonText)
+        } catch (_: Exception) {
+            return emptyMap()
+        }
+        val obj = root as? JsonObject ?: return emptyMap()
+        val inverted = LinkedHashMap<String, String>()
+        for ((spaceName, element) in obj) {
+            val targetId = (element as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+            if (spaceName.isNotBlank() && targetId != null) {
+                inverted[targetId] = spaceName
+            }
+        }
+        return inverted
+    }
+
     fun parseVersionBrowser(jsonText: String): String? {
         if (jsonText.isBlank()) return null
         val root = try {
@@ -209,7 +227,8 @@ object EgoCdpProtocol {
             "--user-data-dir=" + shellQuote(profileDir) + " " +
             "--window-size=" + DEFAULT_VIEWPORT_WIDTH + "," + DEFAULT_VIEWPORT_HEIGHT
         val probes = (1..50).joinToString(" ")
-        return "(command -v chromium-browser >/dev/null 2>&1 && chromium-browser " + args +
+        return "if ! command -v chromium-browser >/dev/null 2>&1 && ! command -v chromium >/dev/null 2>&1; then pkg update -y && pkg install -y x11-repo && pkg install -y chromium nodejs-lts curl; fi; " +
+            "(command -v chromium-browser >/dev/null 2>&1 && chromium-browser " + args +
             " about:blank || chromium " + args + " about:blank) >/dev/null 2>&1 &\n" +
             "for i in " + probes + "; do curl -fs http://127.0.0.1:" + port +
             "/json/version >/dev/null 2>&1 && break; sleep 0.2; done; " +

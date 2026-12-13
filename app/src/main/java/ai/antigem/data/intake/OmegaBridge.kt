@@ -78,4 +78,8 @@ object OmegaBridge {
     fun buildRejectCommand(paths: OmegaBridgePaths, missionId: String, note: String = "Rejected via notification shade"): String {
         return "${envPrefix(paths)} python3 ${OmegaIntake.shellQuote(File(paths.exocortexDir, "mission_queue.py").absolutePath)} set ${OmegaIntake.shellQuote(missionId)} rejected --note ${OmegaIntake.shellQuote(note)}"
     }
+
+    fun buildDeadlineSyncCommand(paths: OmegaBridgePaths): String {
+        return "${envPrefix(paths)} python3 ${OmegaIntake.shellQuote(File(paths.exocortexDir, "deadline_sync.py").absolutePath)}"
+    }
 }

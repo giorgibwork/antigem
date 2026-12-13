@@ -8,6 +8,10 @@ import ai.antigem.data.intake.OmegaBridge
 import ai.antigem.data.intake.OmegaIntake
 import ai.antigem.data.intake.OmegaMissionBoard
 import ai.antigem.ui.onboarding.OmegaApexPackCard
+import android.content.Intent
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -44,6 +48,7 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
@@ -128,7 +133,9 @@ private val emptyBoard = MissionBoardSummary(
 fun MissionQueueScreen(
     isVisible: Boolean,
     onClose: () -> Unit,
-    onOpenInChat: (String) -> Unit
+    onOpenInChat: (String) -> Unit,
+    autoStartVoice: Boolean = false,
+    onVoiceHandled: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -200,6 +207,44 @@ fun MissionQueueScreen(
         }
     }
 
+    val speechLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        val spoken = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim().orEmpty()
+        if (spoken.isNotBlank() && !captureBusy) {
+            draft = spoken
+            captureBusy = true
+            captureError = null
+            scope.launch {
+                val command = OmegaBridge.buildDecreeCommand(paths, spoken, "voice")
+                val result = OmegaIntake.runKernelCommandSuspend(context, "omega-decree", command)
+                captureBusy = false
+                if (result.ok) {
+                    draft = ""
+                    loadBoard()
+                } else {
+                    captureError = result.detail
+                }
+            }
+        }
+    }
+
+    fun launchVoiceCapture() {
+        if (!captureBusy) {
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak a mission…")
+            }
+            runCatching { speechLauncher.launch(intent) }
+                .onFailure { captureError = "Voice recognizer unavailable" }
+        }
+    }
+
+    LaunchedEffect(isVisible, autoStartVoice) {
+        if (isVisible && autoStartVoice) {
+            onVoiceHandled()
+            launchVoiceCapture()
+        }
+    }
+
     val filtered = remember(board, filter) { OmegaMissionBoard.filterMissions(board, filter) }
     val activeTotal = (board.total - board.rejected).coerceAtLeast(0)
 
@@ -264,6 +309,29 @@ fun MissionQueueScreen(
                 )
             }
             Spacer(modifier = Modifier.width(4.dp))
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50.dp))
+                    .background(BgSurface1)
+                    .border(1.dp, AccentCyan, RoundedCornerShape(50.dp))
+                    .clickable {
+                        scope.launch {
+                            val cmd = OmegaBridge.buildDeadlineSyncCommand(paths)
+                            OmegaIntake.runKernelCommandSuspend(context, "omega-deadlines", cmd)
+                            loadBoard()
+                        }
+                    }
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Sync",
+                    color = AccentCyan,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Spacer(modifier = Modifier.width(4.dp))
             IconButton(onClick = { scope.launch { loadBoard() } }) {
                 Icon(
                     imageVector = Icons.Outlined.Refresh,
@@ -306,6 +374,23 @@ fun MissionQueueScreen(
                             color = TextSecondary,
                             fontSize = 13.sp
                         )
+                        if (board.overdueCount > 0) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50.dp))
+                                    .background(Tier2Crimson.copy(alpha = 0.12f))
+                                    .border(1.dp, Tier2Crimson, RoundedCornerShape(50.dp))
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = "${board.overdueCount} OVERDUE",
+                                    color = Tier2Crimson,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
                     }
                     val fraction = (board.completionPct / 100f).coerceIn(0f, 1f)
                     val fillColor = if (board.completionPct >= 100) Tier0Emerald else AccentCyan
@@ -528,6 +613,22 @@ fun MissionQueueScreen(
                 }
                 Box(
                     modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(BgSurface2)
+                        .border(1.dp, AccentCyan, CircleShape)
+                        .clickable { launchVoiceCapture() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Mic,
+                        contentDescription = "Voice capture",
+                        tint = AccentCyan,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Box(
+                    modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
                         .background(if (draft.isBlank() || captureBusy) BgSurface2 else AccentCyan)
@@ -717,11 +818,61 @@ private fun MissionCard(
             )
 
             if (mission.deadline != null) {
-                Text(
-                    text = "Due ${mission.deadline}",
-                    color = TextTertiary,
-                    fontSize = 12.sp
-                )
+                val deadlineText = mission.deadline ?: ""
+                val days = mission.daysUntilDeadline
+                val isTerminal = mission.status == "delivered" || mission.status == "rejected"
+                if (!isTerminal && days != null && days < 0) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50.dp))
+                            .background(Tier2Crimson.copy(alpha = 0.12f))
+                            .border(1.dp, Tier2Crimson, RoundedCornerShape(50.dp))
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = "OVERDUE ${-(days ?: 0)}d · $deadlineText",
+                            color = Tier2Crimson,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                } else if (!isTerminal && days == 0) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50.dp))
+                            .background(Tier1Amber.copy(alpha = 0.12f))
+                            .border(1.dp, Tier1Amber, RoundedCornerShape(50.dp))
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = "DUE TODAY · $deadlineText",
+                            color = Tier1Amber,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                } else if (!isTerminal && days != null && days in 1..3) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50.dp))
+                            .background(Tier1Amber.copy(alpha = 0.12f))
+                            .border(1.dp, Tier1Amber, RoundedCornerShape(50.dp))
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = "DUE IN ${days ?: 0}d · $deadlineText",
+                            color = Tier1Amber,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                } else {
+                    Text(
+                        text = "Due $deadlineText",
+                        color = TextTertiary,
+                        fontSize = 12.sp
+                    )
+                }
             }
 
             if ((mission.status == "escalated" || mission.status == "rejected") && mission.notes.isNotEmpty()) {

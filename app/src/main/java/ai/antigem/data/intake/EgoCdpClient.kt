@@ -13,6 +13,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
@@ -22,6 +23,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import java.io.File
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -35,6 +37,7 @@ data class EgoBrowserState(
     val frameWidth: Int = EgoCdpProtocol.DEFAULT_VIEWPORT_WIDTH,
     val frameHeight: Int = EgoCdpProtocol.DEFAULT_VIEWPORT_HEIGHT,
     val statusMessage: String? = null,
+    val spacesByTargetId: Map<String, String> = emptyMap(),
 )
 
 /**
@@ -63,7 +66,19 @@ class EgoCdpClient(private val port: Int = EgoCdpProtocol.DEFAULT_PORT) {
     val isSocketOpen: Boolean
         get() = webSocket != null
 
-    suspend fun refreshStatus(): Boolean = withContext(Dispatchers.IO) {
+    suspend fun refreshStatus(homePath: String? = null): Boolean = withContext(Dispatchers.IO) {
+        val spacesByTargetId: Map<String, String> = if (homePath != null) {
+            runCatching {
+                val spacesFile = File(homePath, ".ego-browser/spaces.json")
+                if (spacesFile.isFile && spacesFile.canRead()) {
+                    EgoCdpProtocol.parseSpacesJson(spacesFile.readText())
+                } else {
+                    emptyMap()
+                }
+            }.getOrDefault(emptyMap())
+        } else {
+            _state.value.spacesByTargetId
+        }
         try {
             val versionText = httpText("http://127.0.0.1:$port/json/version")
             if (versionText.isNullOrBlank()) {
@@ -71,6 +86,7 @@ class EgoCdpClient(private val port: Int = EgoCdpProtocol.DEFAULT_PORT) {
                     it.copy(
                         connected = false,
                         statusMessage = "Chromium 159 is not running on port $port",
+                        spacesByTargetId = spacesByTargetId,
                     )
                 }
                 false
@@ -85,6 +101,7 @@ class EgoCdpClient(private val port: Int = EgoCdpProtocol.DEFAULT_PORT) {
                         tabs = tabs,
                         activeTab = active,
                         statusMessage = null,
+                        spacesByTargetId = spacesByTargetId,
                     )
                 }
                 true
@@ -97,6 +114,7 @@ class EgoCdpClient(private val port: Int = EgoCdpProtocol.DEFAULT_PORT) {
                     connected = false,
                     statusMessage = e.message?.takeIf { msg -> msg.isNotBlank() }
                         ?: "Chromium 159 unreachable on port $port",
+                    spacesByTargetId = spacesByTargetId,
                 )
             }
             false
@@ -266,6 +284,33 @@ class EgoCdpClient(private val port: Int = EgoCdpProtocol.DEFAULT_PORT) {
         if (wasActive) {
             _state.value.tabs.firstOrNull()?.let { connectTab(it) }
         }
+    }
+
+    suspend fun killSpace(tabId: String, spaceName: String, homePath: String) {
+        closeTab(tabId)
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val spacesFile = File(homePath, ".ego-browser/spaces.json")
+                if (spacesFile.isFile) {
+                    val parsed = try {
+                        Json.parseToJsonElement(spacesFile.readText()) as? JsonObject
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (parsed != null) {
+                        val remaining = buildJsonObject {
+                            parsed.forEach { (name, value) ->
+                                if (name != spaceName) {
+                                    put(name, value)
+                                }
+                            }
+                        }
+                        spacesFile.writeText(remaining.toString())
+                    }
+                }
+            }
+        }
+        refreshStatus(homePath)
     }
 
     fun navigate(url: String) {
