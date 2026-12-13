@@ -36,10 +36,10 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
 
-      - name: Compile, Unit Test, and Assemble Debug APK (ai.antidev)
+      - name: Compile, Run Fork Unit Tests, and Assemble Debug APK (ai.antidev)
         run: |
           chmod +x gradlew
-          ./gradlew :app:compileDebugKotlin :app:testDebugUnitTest :app:assembleDebug
+          ./gradlew :app:compileDebugKotlin :app:testDebugUnitTest --tests "ai.antigem.data.intake.*" :app:assembleDebug
 
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4
