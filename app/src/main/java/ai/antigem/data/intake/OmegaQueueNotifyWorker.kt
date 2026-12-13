@@ -26,31 +26,75 @@ private const val NOTIFICATION_ID = 7310
 class OmegaQueueNotifyWorker(appContext: Context, params: WorkerParameters) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
-        val home = OmegaIntake.homePath(applicationContext)
-        val queue = File("$home/.antigem/omega/queue/missions.json")
-        val text = if (queue.canRead()) queue.readText() else ""
-        val pending = Regex("\"status\": \"queued\"").findAll(text).count()
-        val taps = Regex("\"tier\": 1").findAll(text).count() + Regex("\"tier\": 2").findAll(text).count()
-        if (pending == 0) return Result.success()
+        val paths = OmegaBridge.resolve(File(OmegaIntake.homePath(applicationContext)))
+        val text = if (paths.queueFile.canRead()) {
+            runCatching { paths.queueFile.readText() }.getOrDefault("")
+        } else {
+            ""
+        }
+        val digest = OmegaMissionParser.parseDigest(text)
+        if (digest.queuedTotal == 0) {
+            try { NotificationManagerCompat.from(applicationContext).cancel(NOTIFICATION_ID) } catch (_: SecurityException) {}
+            return Result.success()
+        }
         ensureChannel()
         val open = PendingIntent.getActivity(
             applicationContext, 1, Intent(applicationContext, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val title = if (pending == 1) "1 mission queued" else "$pending missions queued"
-        val body = when {
-            taps == 1 -> "1 needs your tap"
-            taps > 1 -> "$taps need your tap"
-            else -> "All autonomous"
+        val title = if (digest.queuedTotal == 1) "1 mission queued" else "${digest.queuedTotal} missions queued"
+        val bodyParts = mutableListOf<String>()
+        if (digest.tier1Queued.isNotEmpty()) {
+            bodyParts.add(
+                if (digest.tier1Queued.size == 1) "1 needs your tap"
+                else "${digest.tier1Queued.size} need your tap"
+            )
         }
-        val n = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
+        if (digest.tier2Queued.isNotEmpty()) {
+            bodyParts.add(
+                if (digest.tier2Queued.size == 1) "1 Tier-2 queued"
+                else "${digest.tier2Queued.size} Tier-2 queued"
+            )
+        }
+        if (digest.tier0Count > 0) {
+            bodyParts.add(
+                if (digest.tier0Count == 1) "1 autonomous"
+                else "${digest.tier0Count} autonomous"
+            )
+        }
+        val body = if (bodyParts.isEmpty()) "All autonomous" else bodyParts.joinToString("; ")
+        val builder = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentTitle(title)
             .setContentText(body)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setContentIntent(open)
             .setAutoCancel(true)
-            .build()
+        if (digest.tier1Queued.isNotEmpty()) {
+            val card = digest.tier1Queued.first()
+            builder.setStyle(NotificationCompat.BigTextStyle().bigText(card.goal.take(140)))
+            val approveIntent = Intent(applicationContext, OmegaQueueActionReceiver::class.java).apply {
+                action = OmegaQueueActionReceiver.ACTION_APPROVE
+                putExtra(OmegaQueueActionReceiver.EXTRA_MISSION_ID, card.id)
+                putExtra(OmegaQueueActionReceiver.EXTRA_NOTIFICATION_ID, NOTIFICATION_ID)
+            }
+            val approvePi = PendingIntent.getBroadcast(
+                applicationContext, 7311, approveIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val rejectIntent = Intent(applicationContext, OmegaQueueActionReceiver::class.java).apply {
+                action = OmegaQueueActionReceiver.ACTION_REJECT
+                putExtra(OmegaQueueActionReceiver.EXTRA_MISSION_ID, card.id)
+                putExtra(OmegaQueueActionReceiver.EXTRA_NOTIFICATION_ID, NOTIFICATION_ID)
+            }
+            val rejectPi = PendingIntent.getBroadcast(
+                applicationContext, 7312, rejectIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(android.R.drawable.ic_menu_send, "Approve", approvePi)
+            builder.addAction(android.R.drawable.ic_menu_close_clear_cancel, "Reject", rejectPi)
+        }
+        val n = builder.build()
         try { NotificationManagerCompat.from(applicationContext).notify(NOTIFICATION_ID, n) } catch (_: SecurityException) {}
         return Result.success()
     }

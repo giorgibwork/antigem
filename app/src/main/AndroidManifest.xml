@@ -264,6 +264,8 @@
             android:name=".data.attention.AttentionActionReceiver"
             android:exported="false" />
 
+        <receiver android:name="ai.antigem.data.intake.OmegaQueueActionReceiver" android:exported="false" />
+
         <!-- Its home-screen icon (off by default: Settings > Network Interceptor) -->
         <activity-alias
             android:name=".InterceptorAlias"

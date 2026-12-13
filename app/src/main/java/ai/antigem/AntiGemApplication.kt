@@ -91,7 +91,6 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory, androidx.work
         // ("Start(69) or End(34) is out of range"). Off before any Compose code loads; plain select / copy stay.
         androidx.compose.foundation.ComposeFoundationFlags.isSmartSelectionEnabled = false
         super.onCreate()
-        ai.antigem.data.intake.OmegaWorkers.schedule(this)
         // a crash opens the crash screen (with the report) instead of the app just vanishing
         ai.antigem.crash.CrashHandler.install(this)
         // the crash screen's own process needs none of the startup below
@@ -122,6 +121,7 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory, androidx.work
         ai.antigem.i18n.LanguageManager.init(this)
         UpdateCheckWorker.schedule(this)
         PluginUpdateCheckWorker.schedule(this)
+        ai.antigem.data.intake.OmegaWorkers.schedule(this)
         // mini app reminders and exact-time tasks: alarms again (Android may have dropped them), off the main thread
         ai.antigem.data.miniapps.MiniAppScheduler.rearmAsync(this)
         Thread { ai.antigem.ui.miniapps.MiniAppShortcuts.migrate(this) }.start()
