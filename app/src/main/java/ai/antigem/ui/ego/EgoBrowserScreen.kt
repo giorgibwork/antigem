@@ -385,23 +385,24 @@ fun EgoBrowserScreen(
                         )
                         Button(
                             onClick = {
-                                if (starting) return@onClick
-                                starting = true
-                                scope.launch {
-                                    try {
-                                        val home = OmegaIntake.homePath(context)
-                                        OmegaIntake.runKernelCommandSuspend(
-                                            context,
-                                            "ego-chromium-start",
-                                            EgoCdpProtocol.buildChromiumLaunchCommand(home),
-                                        )
-                                        if (client.refreshStatus()) {
-                                            client.state.value.tabs.firstOrNull()?.let {
-                                                client.connectTab(it)
+                                if (!starting) {
+                                    starting = true
+                                    scope.launch {
+                                        try {
+                                            val home = OmegaIntake.homePath(context)
+                                            OmegaIntake.runKernelCommandSuspend(
+                                                context,
+                                                "ego-chromium-start",
+                                                EgoCdpProtocol.buildChromiumLaunchCommand(home),
+                                            )
+                                            if (client.refreshStatus()) {
+                                                client.state.value.tabs.firstOrNull()?.let {
+                                                    client.connectTab(it)
+                                                }
                                             }
+                                        } finally {
+                                            starting = false
                                         }
-                                    } finally {
-                                        starting = false
                                     }
                                 }
                             },
