@@ -1160,8 +1160,9 @@ class OmegaIntakeTest {
             OmegaPersistentContract.statusLine(st, 1000.0 + 279, binding = "pause"))
         assertEquals("Paused (0s • pause to interrupt)",
             OmegaPersistentContract.statusLine(st.copy(mode = "PAUSED"), 500.0, binding = "pause"))
-        assertEquals("Escalated (${OmegaPersistentContract.formatElapsedCompact(st, 1000.0 + 90123)} • pause to interrupt)",
-            OmegaPersistentContract.statusLine(st, 1000.0 + 90123, binding = "pause"))
+        val escalated = st.copy(mode = "ESCALATED")
+        assertEquals("Escalated (${OmegaPersistentContract.formatElapsedCompact(escalated, 1000.0 + 90123)} • pause to interrupt)",
+            OmegaPersistentContract.statusLine(escalated, 1000.0 + 90123, binding = "pause"))
         assertFalse(OmegaPersistentContract.statusLine(st, 1000.0).contains("\n"))
     }
 
