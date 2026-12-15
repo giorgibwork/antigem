@@ -189,6 +189,15 @@ android {
     if (isBetaBuild) sourceSets.getByName("release").res.srcDir("src/beta/res")
 
     signingConfigs {
+        getByName("debug") {
+            val customDebugKs = System.getenv("ANTIDEV_DEBUG_KEYSTORE")?.takeIf { it.isNotBlank() }?.let { file(it) }
+            if (customDebugKs != null && customDebugKs.isFile) {
+                storeFile = customDebugKs
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
         create("release") {
             storeFile = file("release.jks")
             storePassword = "123456"

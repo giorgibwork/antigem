@@ -44,20 +44,21 @@ jobs:
             echo "::error::ANTIDEV_DEBUG_KEYSTORE_B64 secret is missing; refusing ephemeral key"
             exit 1
           fi
-          TARGET_DIR="${ANDROID_USER_HOME:-$HOME/.android}"
-          mkdir -p "$HOME/.android" "$TARGET_DIR"
-          printf '%s' "$KEYSTORE_B64" | base64 -d > "$HOME/.android/debug.keystore"
-          if [ "$TARGET_DIR" != "$HOME/.android" ]; then
-            cp "$HOME/.android/debug.keystore" "$TARGET_DIR/debug.keystore"
-          fi
-          keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey | grep -E "Alias|SHA-256"
+          mkdir -p "$HOME/.android"
+          KS="$HOME/.android/debug.keystore"
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$KS"
+          echo "ANTIDEV_DEBUG_KEYSTORE=$KS" >> "$GITHUB_ENV"
+          keytool -list -keystore "$KS" -storepass android -alias androiddebugkey | grep -E "Alias|SHA-256"
 
       - name: Compile, Run Fork Unit Tests, and Assemble Debug APK (ai.antidev)
         run: |
           chmod +x gradlew
           ./gradlew :app:compileDebugKotlin :app:testDebugUnitTest --tests "ai.antigem.data.intake.*" :app:assembleDebug
           APK=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
-          keytool -printcert -jarfile "$APK" | grep -F "12:28:A8:92:EC:62:04:0A:6F:19:91:D1:CC:07:B6:01:84:31:67:51:31:55:6F:DF:D5:95:FC:E4:15:F5:52:CF"
+          APKSIGNER=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1)
+          echo "Using apksigner: $APKSIGNER"
+          "$APKSIGNER" verify --print-certs "$APK" | tee /tmp/apk_certs.txt
+          grep -iq "1228a892ec62040a6f1991d1cc07b6018431675131556fdfd595fce415f552cf" /tmp/apk_certs.txt
 
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4
