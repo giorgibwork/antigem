@@ -36,10 +36,28 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
 
+      - name: Restore Persistent Debug Keystore (enables in-place updates forever)
+        env:
+          KEYSTORE_B64: ${{ secrets.ANTIDEV_DEBUG_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::error::ANTIDEV_DEBUG_KEYSTORE_B64 secret is missing; refusing ephemeral key"
+            exit 1
+          fi
+          TARGET_DIR="${ANDROID_USER_HOME:-$HOME/.android}"
+          mkdir -p "$HOME/.android" "$TARGET_DIR"
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$HOME/.android/debug.keystore"
+          if [ "$TARGET_DIR" != "$HOME/.android" ]; then
+            cp "$HOME/.android/debug.keystore" "$TARGET_DIR/debug.keystore"
+          fi
+          keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey | grep -E "Alias|SHA-256"
+
       - name: Compile, Run Fork Unit Tests, and Assemble Debug APK (ai.antidev)
         run: |
           chmod +x gradlew
           ./gradlew :app:compileDebugKotlin :app:testDebugUnitTest --tests "ai.antigem.data.intake.*" :app:assembleDebug
+          APK=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
+          keytool -printcert -jarfile "$APK" | grep -F "12:28:A8:92:EC:62:04:0A:6F:19:91:D1:CC:07:B6:01:84:31:67:51:31:55:6F:DF:D5:95:FC:E4:15:F5:52:CF"
 
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4
