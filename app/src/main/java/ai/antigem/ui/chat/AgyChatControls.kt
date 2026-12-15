@@ -970,7 +970,7 @@ private object CodexMotion {
         val travel = maxOf(1.75 * width, width + 2.0 * halfWidth)
         val position = sweep / SWEEP_SECONDS * travel - halfWidth
         val distance = minOf(kotlin.math.abs(center - position) / halfWidth, 1.0)
-        val intensity = 0.5 * (1.0 + cos(kotlin.math.PI * distance))
+        val intensity = 0.5 * (1.0 + kotlin.math.cos(kotlin.math.PI * distance))
         val opacity = ((edge - center) / SOFT_EDGE_COLUMNS).coerceIn(0.0, 1.0)
         return (0.5 + 0.5 * intensity) * opacity
     }
