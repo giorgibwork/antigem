@@ -118,6 +118,18 @@ object OmegaPersistentContract {
         return "${hhmm(elapsedMinutes)} / ${hhmm(budget)}"
     }
 
+    /** Codex status line: "Working (4m 39s • pause to interrupt)" — one plain line above the composer. */
+    fun statusLine(state: PersistentState, nowEpochSec: Double, binding: String = "pause"): String {
+        val header = when (state.mode) {
+            "ACTIVE" -> "Working"
+            "SLEEPING" -> "Sleeping"
+            "PAUSED" -> "Paused"
+            "ESCALATED" -> "Escalated"
+            else -> "Goal"
+        }
+        return "$header (${formatElapsedCompact(state, nowEpochSec)} • $binding to interrupt)"
+    }
+
     /** Codex-style compact elapsed: "45s", "4m 39s", "2h 03m 09s" (0 when not started / clock before start). */
     fun formatElapsedCompact(state: PersistentState, nowEpochSec: Double): String {
         val secs = if (state.startedTs <= 0.0) 0L else (nowEpochSec - state.startedTs).toLong().coerceAtLeast(0L)

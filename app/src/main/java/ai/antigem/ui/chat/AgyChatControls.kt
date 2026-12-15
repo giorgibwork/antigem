@@ -298,73 +298,38 @@ fun AgyControlsStrip(
                 fontSize = 16.sp, fontWeight = FontWeight.Bold, color = goalAccent,
                 modifier = Modifier.width(18.dp)
             )
-            val goalLabel = when (persistentState.mode) {
-                "ACTIVE" -> "Working toward goal"
-                "SLEEPING" -> "Goal sleeping"
-                "PAUSED" -> "Goal paused"
-                "ESCALATED" -> "Goal escalated"
-                else -> "Goal"
-            }
+            val statusLine = OmegaPersistentContract.statusLine(persistentState, persistentNowSec)
+            val headerWord = statusLine.substringBefore(" (")
+            val tail = statusLine.substring(headerWord.length)
             if (persistentState.mode == "ACTIVE") {
-                val glyphCenters = remember(goalLabel) {
-                    var column = 0.0
-                    goalLabel.map { ch ->
-                        val c = column + 0.5
-                        column += if (ch.code > 0x2E80) 2.0 else 1.0
-                        c
-                    }
-                }
-                val widthCols = glyphCenters.size.toDouble().coerceAtLeast(1.0)
+                val centers = remember(headerWord) { headerWord.indices.map { it + 0.5 } }
+                val w = centers.size.toDouble().coerceAtLeast(1.0)
                 Row {
-                    goalLabel.forEachIndexed { i, ch ->
-                        val a = CodexMotion.glyphAlpha(glyphCenters[i], widthCols, goalShimmerMs)
+                    headerWord.forEachIndexed { i, ch ->
+                        val a = CodexMotion.glyphAlpha(centers[i], w, goalShimmerMs)
                         Text(
-                            text = ch.toString(), fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                            text = ch.toString(), fontSize = 13.sp,
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                             color = goalAccent.copy(alpha = (0.25 + 0.75 * a).toFloat())
                         )
                     }
                 }
             } else {
-                Text(goalLabel, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = goalAccent)
+                Text(headerWord, fontSize = 13.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, color = goalAccent)
             }
             Text(
-                text = "(${OmegaPersistentContract.formatElapsedCompact(persistentState, persistentNowSec)})",
-                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+                text = tail, fontSize = 12.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+                modifier = Modifier.weight(1f)
             )
-            if (persistentState.goal.isNotBlank()) {
-                Text(
-                    text = persistentState.goal, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
-                    modifier = Modifier.weight(1f)
-                )
-            } else {
-                Spacer(Modifier.weight(1f))
+            TextButton(onClick = { persistentDialog = true }) {
+                Text("details", fontSize = 11.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
             }
-            IconButton(
-                onClick = {
-                    if (persistentState.mode == "PAUSED") {
-                        persistentCommand("omega-persistent-resume", OmegaPersistentContract.buildResumeCommand(OmegaBridge.resolve(File(OmegaIntake.homePath(androidContext)))), true)
-                    } else {
-                        persistentCommand("omega-persistent-pause", OmegaPersistentContract.buildPauseCommand(OmegaBridge.resolve(File(OmegaIntake.homePath(androidContext)))), true)
-                    }
-                },
-                modifier = Modifier.size(32.dp)
-            ) {
-                Icon(
-                    if (persistentState.mode == "PAUSED") Icons.Outlined.PlayArrow else Icons.Outlined.Pause,
-                    contentDescription = null, tint = goalAccent, modifier = Modifier.size(18.dp)
-                )
-            }
-            IconButton(onClick = { persistentDialog = true }, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Outlined.Edit, contentDescription = null, tint = goalAccent, modifier = Modifier.size(17.dp))
-            }
-            IconButton(
-                onClick = {
-                    persistentCommand("omega-persistent-stop", OmegaPersistentContract.buildStopCommand(OmegaBridge.resolve(File(OmegaIntake.homePath(androidContext)))), false)
-                },
-                modifier = Modifier.size(32.dp)
-            ) {
-                Icon(Icons.Outlined.Close, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), modifier = Modifier.size(17.dp))
+            TextButton(onClick = {
+                persistentCommand("omega-persistent-stop", OmegaPersistentContract.buildStopCommand(OmegaBridge.resolve(File(OmegaIntake.homePath(androidContext)))), false)
+            }) {
+                Text("clear", fontSize = 11.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f))
             }
         }
     }
@@ -591,6 +556,7 @@ private fun OmegaPersistentDialog(
     var goalText by remember { mutableStateOf("") }
     var steerText by remember { mutableStateOf("") }
     var selectedMinutes by remember { mutableStateOf(240) }
+    var showDetails by remember { mutableStateOf(false) }
     val active = state.active || state.mode != "IDLE"
     val paused = state.mode == "PAUSED"
     // Live clock: the old sheet froze the timer at open time; tick every second while a mission is on.
@@ -648,88 +614,42 @@ private fun OmegaPersistentDialog(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Header: animated orb ring (progress arc + rotating sweep) beside title and status pill.
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
-                    Canvas(Modifier.fillMaxSize()) {
-                        val stroke = 5.dp.toPx()
-                        val arcSize = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke)
-                        val topLeft = androidx.compose.ui.geometry.Offset(stroke / 2, stroke / 2)
-                        drawArc(
-                            color = accent.copy(alpha = 0.18f), startAngle = -90f, sweepAngle = 360f,
-                            useCenter = false, topLeft = topLeft, size = arcSize,
-                            style = Stroke(width = stroke, cap = StrokeCap.Round)
-                        )
-                        drawArc(
-                            color = accent, startAngle = -90f, sweepAngle = 360f * animFraction,
-                            useCenter = false, topLeft = topLeft, size = arcSize,
-                            style = Stroke(width = stroke, cap = StrokeCap.Round)
-                        )
-                        if (spinning) {
-                            drawArc(
-                                color = accent.copy(alpha = 0.55f * pulse), startAngle = sweep - 70f, sweepAngle = 70f,
-                                useCenter = false, topLeft = topLeft, size = arcSize,
-                                style = Stroke(width = stroke, cap = StrokeCap.Round)
+            // Codex-style primary surface: one plain status line (spinner + shimmer header + dim elapsed).
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = CodexMotion.spinnerFrame(shimmerMs),
+                    fontSize = 15.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                    color = accent
+                )
+                val dLine = OmegaPersistentContract.statusLine(state, nowSec)
+                val dHeader = dLine.substringBefore(" (")
+                val dTail = dLine.substring(dHeader.length)
+                if (state.mode == "ACTIVE") {
+                    val centers = remember(dHeader) { dHeader.indices.map { it + 0.5 } }
+                    val w = centers.size.toDouble().coerceAtLeast(1.0)
+                    Row {
+                        dHeader.forEachIndexed { i, ch ->
+                            val a = CodexMotion.glyphAlpha(centers[i], w, shimmerMs)
+                            Text(
+                                text = ch.toString(), fontSize = 14.sp,
+                                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                color = accent.copy(alpha = (0.25 + 0.75 * a).toFloat())
                             )
                         }
                     }
-                    Text(
-                        text = "∞", fontSize = 26.sp, fontWeight = FontWeight.Bold,
-                        color = accent.copy(alpha = if (active) 0.65f + 0.35f * pulse else 0.6f)
-                    )
+                } else {
+                    Text(dHeader, fontSize = 14.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, color = accent)
                 }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Persistent Mode", fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Box(
-                            Modifier.size(8.dp).clip(RoundedCornerShape(50.dp))
-                                .background(accent.copy(alpha = if (active) pulse else 0.6f))
-                        )
-                        AnimatedContent(
-                            targetState = state.mode,
-                            transitionSpec = {
-                                (fadeIn(tween(220)) + slideInVertically(tween(220)) { it / 3 }) togetherWith
-                                    (fadeOut(tween(160)) + slideOutVertically(tween(160)) { -it / 3 })
-                            },
-                            label = "status"
-                        ) { mode ->
-                            val labelText = when (mode) {
-                                "ACTIVE" -> "Running"
-                                "SLEEPING" -> "Sleeping — will wake itself"
-                                "PAUSED" -> "Paused"
-                                "ESCALATED" -> "Escalated — needs a look"
-                                else -> "Off"
-                            }
-                            if (mode == "ACTIVE") {
-                                val centers = remember(labelText) {
-                                    var col = 0.0
-                                    labelText.map { ch -> val c = col + 0.5; col += 1.0; c }
-                                }
-                                val w = centers.size.toDouble().coerceAtLeast(1.0)
-                                Row {
-                                    labelText.forEachIndexed { i, ch ->
-                                        val a = CodexMotion.glyphAlpha(centers[i], w, shimmerMs)
-                                        Text(
-                                            text = ch.toString(), fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                                            color = accent.copy(alpha = (0.25 + 0.75 * a).toFloat())
-                                        )
-                                    }
-                                }
-                            } else {
-                                Text(labelText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = accent)
-                            }
-                        }
-                    }
-                    if (active) {
-                        Text(
-                            text = "${OmegaPersistentContract.formatElapsedCompact(state, nowSec)} elapsed of ${OmegaPersistentContract.formatDurationShort(state.budgetMinutes)}" +
-                                if (overSec > 0) "  ·  +${overSec / 60}:${(overSec % 60).toString().padStart(2, '0')} over" else "",
-                            fontSize = 13.sp,
-                            color = if (overSec > 0) Color(0xFFF59E0B) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-                        )
-                    }
-                }
+                Text(
+                    dTail, fontSize = 13.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+                )
             }
+            TextButton(onClick = { showDetails = !showDetails }) {
+                Text(if (showDetails) "hide details" else "details", fontSize = 12.sp,
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+            }
+            if (showDetails) {
 
             // Pass dots: filled up to the current pass, current dot breathes while running.
             if (active && state.maxPasses > 0) {
@@ -917,6 +837,8 @@ private fun OmegaPersistentDialog(
                     Text("Start ∞")
                 }
             }
+            }
+
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = onDismiss) { Text(L.common.close) }
             }

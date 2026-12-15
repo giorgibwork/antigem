@@ -1153,4 +1153,16 @@ class OmegaIntakeTest {
         }
     }
 
+
+    @Test fun codexStatusLineIsOnePlainLine() {
+        val st = PersistentState(active = true, mode = "ACTIVE", budgetMinutes = 240, startedTs = 1000.0)
+        assertEquals("Working (4m 39s • pause to interrupt)",
+            OmegaPersistentContract.statusLine(st, 1000.0 + 279, binding = "pause"))
+        assertEquals("Paused (0s • pause to interrupt)",
+            OmegaPersistentContract.statusLine(st.copy(mode = "PAUSED"), 500.0, binding = "pause"))
+        assertEquals("Escalated (25h 02m 03s • pause to interrupt)",
+            OmegaPersistentContract.statusLine(st, 1000.0 + 90123, binding = "pause"))
+        assertFalse(OmegaPersistentContract.statusLine(st, 1000.0).contains("\n"))
+    }
+
 }
