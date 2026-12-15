@@ -937,7 +937,9 @@ class OmegaIntakeTest {
             assertEquals(File(paths.queueFile.parentFile, "persistent_state.json"), OmegaPersistentContract.stateFile(paths))
             assertEquals(File(paths.sharedRoot, "queue/persistent_state.json"), OmegaPersistentContract.stateFile(paths))
             val env = "${OmegaBridge.envPrefix(paths)} OMEGA_PERSISTENT_STATE=" +
-                OmegaIntake.shellQuote(OmegaPersistentContract.stateFile(paths).absolutePath)
+                OmegaIntake.shellQuote(OmegaPersistentContract.stateFile(paths).absolutePath) +
+                " OMEGA_PERSISTENT_TREE=" + OmegaIntake.shellQuote(OmegaPersistentContract.treeFile(paths).absolutePath) +
+                " OMEGA_PERSISTENT_INBOX=" + OmegaIntake.shellQuote(OmegaPersistentContract.inboxFile(paths).absolutePath)
             assertEquals(env, OmegaPersistentContract.envPrefixWithState(paths))
 
             val runner = OmegaIntake.shellQuote(File(paths.exocortexDir, "persistent_runner.py").absolutePath)
@@ -977,5 +979,151 @@ class OmegaIntakeTest {
         assertEquals("ai.antigem.persistent.ACTION_PAUSE", OmegaPersistentContract.ACTION_PAUSE)
         assertEquals("ai.antigem.persistent.ACTION_RESUME", OmegaPersistentContract.ACTION_RESUME)
         assertEquals("ai.antigem.persistent.ACTION_STOP", OmegaPersistentContract.ACTION_STOP)
+    }
+
+    // (k) Phase 2 v2: Astra + Pi harness contract
+
+    @Test fun persistentV2ParseStateReadsSupervisorTreeAndInboxCountsSafely() {
+        val snake = """{"active":true,"mode":"ACTIVE","active_node_id":"node-7","tree_branches":2,"tree_nodes":3,"last_supervisor_action":"STEER","last_diagnosis":"branch stuck, respawn","pending_steers":1,"pending_followups":2,"worktree_path":"/tmp/wt-1"}"""
+        val parsedSnake = OmegaPersistentContract.parseState(snake)
+        assertEquals("node-7", parsedSnake.activeNodeId)
+        assertEquals(2, parsedSnake.treeBranches)
+        assertEquals(3, parsedSnake.treeNodes)
+        assertEquals("STEER", parsedSnake.lastSupervisorAction)
+        assertEquals("branch stuck, respawn", parsedSnake.lastDiagnosis)
+        assertEquals(1, parsedSnake.pendingSteers)
+        assertEquals(2, parsedSnake.pendingFollowups)
+        assertEquals("/tmp/wt-1", parsedSnake.worktreePath)
+
+        val camel = """{"active":true,"mode":"SLEEPING","activeNodeId":"node-9","treeBranches":3,"treeNodes":5,"lastSupervisorAction":"BRANCH","lastDiagnosis":"diag","pendingSteers":4,"pendingFollowups":6,"worktreePath":"/tmp/wt-2"}"""
+        val parsedCamel = OmegaPersistentContract.parseState(camel)
+        assertEquals("node-9", parsedCamel.activeNodeId)
+        assertEquals(3, parsedCamel.treeBranches)
+        assertEquals(5, parsedCamel.treeNodes)
+        assertEquals("BRANCH", parsedCamel.lastSupervisorAction)
+        assertEquals("diag", parsedCamel.lastDiagnosis)
+        assertEquals(4, parsedCamel.pendingSteers)
+        assertEquals(6, parsedCamel.pendingFollowups)
+        assertEquals("/tmp/wt-2", parsedCamel.worktreePath)
+        assertTrue(OmegaPersistentContract.isRunning(parsedCamel))
+    }
+
+    @Test fun persistentV2ParseStateDefaultsCleanlyOnLegacyV1Json() {
+        val legacy = """{"active":true,"mode":"ACTIVE","mission_id":"m-1","goal":"Ship it","tier":2,"budget_minutes":720,"started_ts":1000.0,"deadline_ts":2000.0,"pass_num":2,"max_passes":6,"phase":"ACTIVE","sleep_seconds":30,"last_error":"","claim_ids":["c1"],"updated_ts":1500.0}"""
+        val parsed = OmegaPersistentContract.parseState(legacy)
+        assertEquals("", parsed.activeNodeId)
+        assertEquals(1, parsed.treeBranches)
+        assertEquals(0, parsed.treeNodes)
+        assertEquals("", parsed.lastSupervisorAction)
+        assertEquals("", parsed.lastDiagnosis)
+        assertEquals(0, parsed.pendingSteers)
+        assertEquals(0, parsed.pendingFollowups)
+        assertEquals("", parsed.worktreePath)
+        assertEquals("", OmegaPersistentContract.supervisorBadgeText(parsed))
+        assertEquals("", OmegaPersistentContract.treeSummaryText(parsed))
+
+        for (blank in listOf("", "   ", "{}", "not json")) {
+            val fallback = OmegaPersistentContract.parseState(blank)
+            assertEquals("", fallback.activeNodeId)
+            assertEquals(1, fallback.treeBranches)
+            assertEquals(0, fallback.treeNodes)
+            assertEquals("", fallback.lastSupervisorAction)
+            assertEquals("", fallback.lastDiagnosis)
+            assertEquals(0, fallback.pendingSteers)
+            assertEquals(0, fallback.pendingFollowups)
+            assertEquals("", fallback.worktreePath)
+        }
+    }
+
+    @Test fun persistentV2BuildSteerAndFollowUpCommandsQuoteAndExportTreeInboxEnv() {
+        val home = Files.createTempDirectory("omega-home").toFile()
+        val vault = Files.createTempDirectory("omega-vault").toFile()
+        try {
+            val decree = File(vault, "omega_shared/exocortex/decree.py")
+            decree.parentFile.mkdirs()
+            decree.writeText("# decree\n")
+            val paths = OmegaBridge.resolve(home, vault)
+
+            assertEquals(File(paths.queueFile.parentFile, "persistent_inbox.jsonl"), OmegaPersistentContract.inboxFile(paths))
+            assertEquals(File(paths.queueFile.parentFile, "persistent_tree.jsonl"), OmegaPersistentContract.treeFile(paths))
+            assertEquals(File(paths.sharedRoot, "queue/persistent_inbox.jsonl"), OmegaPersistentContract.inboxFile(paths))
+            assertEquals(File(paths.sharedRoot, "queue/persistent_tree.jsonl"), OmegaPersistentContract.treeFile(paths))
+
+            val env = "${OmegaBridge.envPrefix(paths)} OMEGA_PERSISTENT_STATE=" +
+                OmegaIntake.shellQuote(OmegaPersistentContract.stateFile(paths).absolutePath) +
+                " OMEGA_PERSISTENT_TREE=" + OmegaIntake.shellQuote(OmegaPersistentContract.treeFile(paths).absolutePath) +
+                " OMEGA_PERSISTENT_INBOX=" + OmegaIntake.shellQuote(OmegaPersistentContract.inboxFile(paths).absolutePath)
+            assertEquals(env, OmegaPersistentContract.envPrefixWithState(paths))
+            assertTrue(OmegaPersistentContract.buildPauseCommand(paths).contains("OMEGA_PERSISTENT_TREE="))
+            assertTrue(OmegaPersistentContract.buildPauseCommand(paths).contains("OMEGA_PERSISTENT_INBOX="))
+
+            val runner = OmegaIntake.shellQuote(File(paths.exocortexDir, "persistent_runner.py").absolutePath)
+            assertEquals(
+                "$env python3 $runner steer --message " + OmegaIntake.shellQuote("wake up"),
+                OmegaPersistentContract.buildSteerCommand(paths, "wake up")
+            )
+            assertEquals(
+                "$env python3 $runner followup --goal " + OmegaIntake.shellQuote("next goal"),
+                OmegaPersistentContract.buildFollowUpCommand(paths, "next goal")
+            )
+            assertEquals(
+                "$env python3 $runner followup --goal " + OmegaIntake.shellQuote("next goal") + " --budget-minutes 60",
+                OmegaPersistentContract.buildFollowUpCommand(paths, "next goal", 60)
+            )
+            assertFalse(OmegaPersistentContract.buildFollowUpCommand(paths, "next goal").contains("--budget-minutes"))
+            assertTrue(OmegaPersistentContract.buildFollowUpCommand(paths, "g", 1).contains("--budget-minutes 15"))
+            assertTrue(OmegaPersistentContract.buildFollowUpCommand(paths, "g", 9999).contains("--budget-minutes 1440"))
+
+            val trickyMsg = "it's a steer"
+            assertTrue(OmegaPersistentContract.buildSteerCommand(paths, trickyMsg).contains(OmegaIntake.shellQuote(trickyMsg)))
+            val trickyGoal = "follow up: ship it"
+            assertTrue(OmegaPersistentContract.buildFollowUpCommand(paths, trickyGoal).contains(OmegaIntake.shellQuote(trickyGoal)))
+        } finally {
+            home.deleteRecursively()
+            vault.deleteRecursively()
+        }
+    }
+
+    @Test fun persistentV2SupervisorBadgeAndTreeSummaryFormatting() {
+        assertEquals("", OmegaPersistentContract.supervisorBadgeText(PersistentState()))
+        assertEquals("SUPERVISOR · STEER", OmegaPersistentContract.supervisorBadgeText(PersistentState(lastSupervisorAction = "STEER")))
+        assertEquals("SUPERVISOR · BRANCH", OmegaPersistentContract.supervisorBadgeText(PersistentState(lastSupervisorAction = "BRANCH")))
+        assertEquals("SUPERVISOR · APPROVE", OmegaPersistentContract.supervisorBadgeText(PersistentState(lastSupervisorAction = "APPROVE")))
+        assertEquals("SUPERVISOR · SLEEP", OmegaPersistentContract.supervisorBadgeText(PersistentState(lastSupervisorAction = "SLEEP")))
+        assertEquals("SUPERVISOR · ESCALATE", OmegaPersistentContract.supervisorBadgeText(PersistentState(lastSupervisorAction = "ESCALATE")))
+        assertEquals("", OmegaPersistentContract.supervisorBadgeText(PersistentState(lastSupervisorAction = "   ")))
+
+        assertEquals("", OmegaPersistentContract.treeSummaryText(PersistentState()))
+        assertEquals("", OmegaPersistentContract.treeSummaryText(PersistentState(treeNodes = 0, treeBranches = 3)))
+        assertEquals("1 nodes · 1 branch", OmegaPersistentContract.treeSummaryText(PersistentState(treeNodes = 1, treeBranches = 1)))
+        assertEquals("3 nodes · 2 branches", OmegaPersistentContract.treeSummaryText(PersistentState(treeNodes = 3, treeBranches = 2)))
+        assertEquals("3 nodes · 1 branch", OmegaPersistentContract.treeSummaryText(PersistentState(treeNodes = 3, treeBranches = 0)))
+        assertEquals("3 nodes · 1 branch", OmegaPersistentContract.treeSummaryText(PersistentState(treeNodes = 3, treeBranches = 1)))
+    }
+
+    @Test fun persistentV2RejectsNonStringSupervisorActionAndDiagnosis() {
+        val bad = """{"active":true,"mode":"ACTIVE","active_node_id":42,"tree_branches":"2","tree_nodes":"3","last_supervisor_action":123,"last_diagnosis":true,"pending_steers":"1","pending_followups":false,"worktree_path":7}"""
+        val parsed = OmegaPersistentContract.parseState(bad)
+        assertEquals("", parsed.activeNodeId)
+        assertEquals(1, parsed.treeBranches)
+        assertEquals(0, parsed.treeNodes)
+        assertEquals("", parsed.lastSupervisorAction)
+        assertEquals("", parsed.lastDiagnosis)
+        assertEquals(0, parsed.pendingSteers)
+        assertEquals(0, parsed.pendingFollowups)
+        assertEquals("", parsed.worktreePath)
+        assertEquals("", OmegaPersistentContract.supervisorBadgeText(parsed))
+        assertEquals("", OmegaPersistentContract.treeSummaryText(parsed))
+
+        val badCamel = """{"active":true,"mode":"ACTIVE","activeNodeId":true,"treeBranches":"4","treeNodes":"9","lastSupervisorAction":99,"lastDiagnosis":42,"pendingSteers":"2","pendingFollowups":"5","worktreePath":false}"""
+        val parsedCamel = OmegaPersistentContract.parseState(badCamel)
+        assertEquals("", parsedCamel.activeNodeId)
+        assertEquals(1, parsedCamel.treeBranches)
+        assertEquals(0, parsedCamel.treeNodes)
+        assertEquals("", parsedCamel.lastSupervisorAction)
+        assertEquals("", parsedCamel.lastDiagnosis)
+        assertEquals(0, parsedCamel.pendingSteers)
+        assertEquals(0, parsedCamel.pendingFollowups)
+        assertEquals("", parsedCamel.worktreePath)
     }
 }

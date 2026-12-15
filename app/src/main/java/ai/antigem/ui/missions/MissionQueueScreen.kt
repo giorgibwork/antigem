@@ -156,6 +156,7 @@ fun MissionQueueScreen(
     var persistentState by remember { mutableStateOf(PersistentState()) }
     var persistentBusy by remember { mutableStateOf(false) }
     var persistentMinutes by remember { mutableStateOf<Int?>(null) }
+    var steerDraft by remember { mutableStateOf("") }
 
     suspend fun loadBoard() {
         val (freshPaths, parsed, persistentParsed) = withContext(Dispatchers.IO) {
@@ -486,6 +487,47 @@ fun MissionQueueScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+                        val supervisorBadge = OmegaPersistentContract.supervisorBadgeText(persistentState)
+                        val treeSummary = OmegaPersistentContract.treeSummaryText(persistentState)
+                        if (supervisorBadge.isNotBlank() || treeSummary.isNotBlank()) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (supervisorBadge.isNotBlank()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(50.dp))
+                                            .background(AccentCyan.copy(alpha = 0.12f))
+                                            .border(1.dp, AccentCyan, RoundedCornerShape(50.dp))
+                                            .padding(horizontal = 9.dp, vertical = 4.dp)
+                                    ) {
+                                        Text(
+                                            text = supervisorBadge,
+                                            color = AccentCyan,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                                if (treeSummary.isNotBlank()) {
+                                    if (supervisorBadge.isNotBlank()) {
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                    }
+                                    Text(
+                                        text = treeSummary,
+                                        color = TextSecondary,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            }
+                        }
+                        if (persistentState.lastDiagnosis.isNotBlank()) {
+                            Text(
+                                text = persistentState.lastDiagnosis,
+                                color = TextSecondary,
+                                fontSize = 12.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                         if (persistentState.mode == "ESCALATED" && persistentState.lastError.isNotBlank()) {
                             Text(
                                 text = persistentState.lastError,
@@ -537,6 +579,94 @@ fun MissionQueueScreen(
                                 ) {
                                     Text(text = "Stop", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                 }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(50.dp))
+                                        .background(BgSurface2)
+                                        .border(1.dp, StrokeSubtle, RoundedCornerShape(50.dp))
+                                        .padding(horizontal = 14.dp, vertical = 2.dp)
+                                ) {
+                                    BasicTextField(
+                                        value = steerDraft,
+                                        onValueChange = { steerDraft = it },
+                                        enabled = !persistentBusy,
+                                        textStyle = TextStyle(color = TextPrimary, fontSize = 13.sp),
+                                        cursorBrush = SolidColor(AccentCyan),
+                                        singleLine = true,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 8.dp),
+                                        decorationBox = { innerTextField ->
+                                            Box(contentAlignment = Alignment.CenterStart) {
+                                                if (steerDraft.isEmpty()) {
+                                                    Text(
+                                                        text = "Steer mid-run (wakes sleep)…",
+                                                        color = TextTertiary,
+                                                        fontSize = 13.sp
+                                                    )
+                                                }
+                                                innerTextField()
+                                            }
+                                        }
+                                    )
+                                }
+                                Button(
+                                    onClick = {
+                                        if (steerDraft.isNotBlank() && !persistentBusy) {
+                                            scope.launch {
+                                                persistentBusy = true
+                                                OmegaIntake.runKernelCommandSuspend(context, "omega-persistent-steer", OmegaPersistentContract.buildSteerCommand(paths, steerDraft))
+                                                steerDraft = ""
+                                                persistentBusy = false
+                                                loadBoard()
+                                            }
+                                        }
+                                    },
+                                    enabled = !persistentBusy,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = AccentCyan,
+                                        contentColor = Color.Black
+                                    ),
+                                    modifier = Modifier.height(40.dp)
+                                ) {
+                                    Text(text = "Steer", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        if (steerDraft.isNotBlank() && !persistentBusy) {
+                                            scope.launch {
+                                                persistentBusy = true
+                                                OmegaIntake.runKernelCommandSuspend(context, "omega-persistent-followup", OmegaPersistentContract.buildFollowUpCommand(paths, steerDraft))
+                                                steerDraft = ""
+                                                persistentBusy = false
+                                                loadBoard()
+                                            }
+                                        }
+                                    },
+                                    enabled = !persistentBusy,
+                                    border = BorderStroke(1.dp, AccentCyan),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = BgSurface2,
+                                        contentColor = AccentCyan
+                                    ),
+                                    modifier = Modifier.height(40.dp)
+                                ) {
+                                    Text(text = "+Next", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                            if (persistentState.pendingSteers > 0 || persistentState.pendingFollowups > 0) {
+                                Text(
+                                    text = "Pending steers: ${persistentState.pendingSteers} · Follow-ups: ${persistentState.pendingFollowups}",
+                                    color = TextSecondary,
+                                    fontSize = 11.sp
+                                )
                             }
                         }
                     }

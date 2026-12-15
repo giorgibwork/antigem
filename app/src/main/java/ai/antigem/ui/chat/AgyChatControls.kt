@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.data.intake.OmegaBridge
@@ -376,6 +377,30 @@ fun AgyControlsStrip(
                     persistentState = loadPersistentState(androidContext)
                 }
             },
+            onSteer = { message ->
+                persistentScope.launch {
+                    val pathsNow = OmegaBridge.resolve(File(OmegaIntake.homePath(androidContext)))
+                    OmegaIntake.runKernelCommandSuspend(
+                        androidContext,
+                        "omega-persistent-steer",
+                        OmegaPersistentContract.buildSteerCommand(pathsNow, message)
+                    )
+                    OmegaPersistentService.start(androidContext)
+                    persistentState = loadPersistentState(androidContext)
+                }
+            },
+            onFollowUp = { goal ->
+                persistentScope.launch {
+                    val pathsNow = OmegaBridge.resolve(File(OmegaIntake.homePath(androidContext)))
+                    OmegaIntake.runKernelCommandSuspend(
+                        androidContext,
+                        "omega-persistent-followup",
+                        OmegaPersistentContract.buildFollowUpCommand(pathsNow, goal)
+                    )
+                    OmegaPersistentService.start(androidContext)
+                    persistentState = loadPersistentState(androidContext)
+                }
+            },
             onOpenMissions = {
                 persistentDialog = false
                 viewModel.requestViewMode("MISSIONS")
@@ -402,9 +427,12 @@ private fun OmegaPersistentDialog(
     onPause: () -> Unit,
     onResume: () -> Unit,
     onStop: () -> Unit,
+    onSteer: (String) -> Unit = {},
+    onFollowUp: (String) -> Unit = {},
     onOpenMissions: () -> Unit
 ) {
     var goalText by remember { mutableStateOf("") }
+    var steerText by remember { mutableStateOf("") }
     var selectedMinutes by remember { mutableStateOf(240) }
     val running = OmegaPersistentContract.isRunning(state)
     val nowSec = System.currentTimeMillis() / 1000.0
@@ -441,7 +469,83 @@ private fun OmegaPersistentDialog(
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
                     )
                 }
+                if (state.lastSupervisorAction.isNotBlank() || state.treeNodes > 0) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val badge = OmegaPersistentContract.supervisorBadgeText(state)
+                        if (badge.isNotBlank()) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50.dp))
+                                    .background(Color(0xFF22D3EE).copy(alpha = 0.18f))
+                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                            ) {
+                                Text(
+                                    text = badge,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF22D3EE)
+                                )
+                            }
+                        }
+                        val tree = OmegaPersistentContract.treeSummaryText(state)
+                        if (tree.isNotBlank()) {
+                            Text(
+                                text = tree,
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
+                            )
+                        }
+                    }
+                    if (state.lastDiagnosis.isNotBlank()) {
+                        Text(
+                            text = state.lastDiagnosis,
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
                 if (running) {
+                    OutlinedTextField(
+                        value = steerText,
+                        onValueChange = { steerText = it },
+                        label = { Text("Steer mid-run (wakes sleep)…") },
+                        modifier = Modifier.fillMaxWidth(),
+                        maxLines = 3
+                    )
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                onSteer(steerText.trim())
+                                steerText = ""
+                            },
+                            enabled = steerText.isNotBlank(),
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Steer Now") }
+                        OutlinedButton(
+                            onClick = {
+                                onFollowUp(steerText.trim())
+                                steerText = ""
+                            },
+                            enabled = steerText.isNotBlank(),
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Queue Next") }
+                    }
+                    if (state.pendingSteers > 0 || state.pendingFollowups > 0) {
+                        Text(
+                            text = "Pending steers: ${state.pendingSteers} · Follow-ups: ${state.pendingFollowups}",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
+                        )
+                    }
                     Row(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)

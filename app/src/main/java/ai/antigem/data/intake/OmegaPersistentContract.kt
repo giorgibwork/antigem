@@ -26,7 +26,15 @@ data class PersistentState(
     val sleepSeconds: Int = 0,
     val lastError: String = "",
     val claimIds: List<String> = emptyList(),
-    val updatedTs: Double = 0.0
+    val updatedTs: Double = 0.0,
+    val activeNodeId: String = "",
+    val treeBranches: Int = 1,
+    val treeNodes: Int = 0,
+    val lastSupervisorAction: String = "",
+    val lastDiagnosis: String = "",
+    val pendingSteers: Int = 0,
+    val pendingFollowups: Int = 0,
+    val worktreePath: String = ""
 )
 
 /**
@@ -43,6 +51,10 @@ object OmegaPersistentContract {
     const val ACTION_STOP = "ai.antigem.persistent.ACTION_STOP"
 
     fun stateFile(paths: OmegaBridgePaths): File = File(paths.queueFile.parentFile, "persistent_state.json")
+
+    fun inboxFile(paths: OmegaBridgePaths): File = File(paths.queueFile.parentFile, "persistent_inbox.jsonl")
+
+    fun treeFile(paths: OmegaBridgePaths): File = File(paths.queueFile.parentFile, "persistent_tree.jsonl")
 
     fun parseState(jsonText: String): PersistentState {
         if (jsonText.isBlank()) return PersistentState()
@@ -68,7 +80,15 @@ object OmegaPersistentContract {
             sleepSeconds = obj.intField("sleep_seconds") ?: obj.intField("sleepSeconds") ?: 0,
             lastError = obj.stringField("last_error") ?: obj.stringField("lastError") ?: obj.stringField("error") ?: "",
             claimIds = claimIds,
-            updatedTs = obj.doubleField("updated_ts") ?: obj.doubleField("updatedTs") ?: 0.0
+            updatedTs = obj.doubleField("updated_ts") ?: obj.doubleField("updatedTs") ?: 0.0,
+            activeNodeId = obj.stringField("active_node_id") ?: obj.stringField("activeNodeId") ?: "",
+            treeBranches = obj.intField("tree_branches") ?: obj.intField("treeBranches") ?: 1,
+            treeNodes = obj.intField("tree_nodes") ?: obj.intField("treeNodes") ?: 0,
+            lastSupervisorAction = obj.stringField("last_supervisor_action") ?: obj.stringField("lastSupervisorAction") ?: "",
+            lastDiagnosis = obj.stringField("last_diagnosis") ?: obj.stringField("lastDiagnosis") ?: "",
+            pendingSteers = obj.intField("pending_steers") ?: obj.intField("pendingSteers") ?: 0,
+            pendingFollowups = obj.intField("pending_followups") ?: obj.intField("pendingFollowups") ?: 0,
+            worktreePath = obj.stringField("worktree_path") ?: obj.stringField("worktreePath") ?: ""
         )
     }
 
@@ -114,8 +134,20 @@ object OmegaPersistentContract {
         return "∞"
     }
 
+    fun supervisorBadgeText(state: PersistentState): String =
+        if (state.lastSupervisorAction.isNotBlank()) "SUPERVISOR · ${state.lastSupervisorAction}" else ""
+
+    fun treeSummaryText(state: PersistentState): String =
+        if (state.treeNodes > 0) {
+            "${state.treeNodes} nodes · ${state.treeBranches.coerceAtLeast(1)} branch${if (state.treeBranches > 1) "es" else ""}"
+        } else {
+            ""
+        }
+
     fun envPrefixWithState(paths: OmegaBridgePaths): String =
-        "${OmegaBridge.envPrefix(paths)} OMEGA_PERSISTENT_STATE=${OmegaIntake.shellQuote(stateFile(paths).absolutePath)}"
+        "${OmegaBridge.envPrefix(paths)} OMEGA_PERSISTENT_STATE=${OmegaIntake.shellQuote(stateFile(paths).absolutePath)}" +
+            " OMEGA_PERSISTENT_TREE=${OmegaIntake.shellQuote(treeFile(paths).absolutePath)}" +
+            " OMEGA_PERSISTENT_INBOX=${OmegaIntake.shellQuote(inboxFile(paths).absolutePath)}"
 
     fun buildStartCommand(
         paths: OmegaBridgePaths,
@@ -136,6 +168,20 @@ object OmegaPersistentContract {
 
     fun buildStopCommand(paths: OmegaBridgePaths): String =
         persistentCommand(paths, "stop")
+
+    fun buildSteerCommand(paths: OmegaBridgePaths, message: String): String {
+        val runner = OmegaIntake.shellQuote(File(paths.exocortexDir, "persistent_runner.py").absolutePath)
+        return "${envPrefixWithState(paths)} python3 $runner steer --message ${OmegaIntake.shellQuote(message)}"
+    }
+
+    fun buildFollowUpCommand(paths: OmegaBridgePaths, goal: String, budgetMinutes: Int? = null): String {
+        val runner = OmegaIntake.shellQuote(File(paths.exocortexDir, "persistent_runner.py").absolutePath)
+        val base = "${envPrefixWithState(paths)} python3 $runner followup --goal ${OmegaIntake.shellQuote(goal)}"
+        if (budgetMinutes != null) {
+            return "$base --budget-minutes ${budgetMinutes.coerceIn(15, 1440)}"
+        }
+        return base
+    }
 
     private fun persistentCommand(paths: OmegaBridgePaths, verb: String): String {
         val runner = OmegaIntake.shellQuote(File(paths.exocortexDir, "persistent_runner.py").absolutePath)
