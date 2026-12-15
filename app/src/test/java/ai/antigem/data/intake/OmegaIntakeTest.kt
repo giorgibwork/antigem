@@ -911,7 +911,7 @@ class OmegaIntakeTest {
         assertEquals("14m 00s", OmegaPersistentContract.formatElapsedCompact(state, 1000.0 + 14 * 60))
         assertEquals("0s", OmegaPersistentContract.formatElapsedCompact(state, 500.0))
         assertEquals("0s", OmegaPersistentContract.formatElapsedCompact(state.copy(startedTs = 0.0), 999999.0))
-        assertEquals("26h 00m 00s", OmegaPersistentContract.formatElapsedCompact(day.copy(startedTs = 1000.0), 1000.0 + 26 * 3600))
+        assertEquals("26h 00m 00s", OmegaPersistentContract.formatElapsedCompact(PersistentState(active = true, mode = "ACTIVE", budgetMinutes = 1440, startedTs = 1000.0), 1000.0 + 26 * 3600))
         assertEquals("00:00 / 04:00", OmegaPersistentContract.formatElapsedVsBudget(state.copy(startedTs = 0.0), 999999.0))
         val day = PersistentState(active = true, mode = "ACTIVE", budgetMinutes = 1440, startedTs = 0.0)
         assertEquals("26:00 / 24:00", OmegaPersistentContract.formatElapsedVsBudget(day.copy(startedTs = 1000.0), 1000.0 + 26 * 3600))
