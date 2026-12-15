@@ -64,6 +64,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import kotlinx.coroutines.CoroutineScope
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -174,18 +175,6 @@ private fun tokens(n: Int): String = when {
     else -> n.toString()
 }
 
-/**
- * Antigravity chat controls above the input, like Claude Code's strip: the command permission preset, the model's
- * thinking level and the context window. Each chip shows what the hub reported, and one it has not reported yet is
- * left out: the preset once the hub's settings are read, the level only for a model the hub groups by level (Gemini 4
- * Hydrogen: Low … Extra High), the context once the chat has a reading.
- *
- * [isCloud]: a cloud chat runs in Google's cloud, where the hub's command presets don't apply (no preset chip).
- * [hubOnline]: the hub answers; the presets are read once it does.
- * [onCompact]: sends `/compact` (null when the hub has no such command or the chat is busy).
- */
-@Composable
-/** State holder for [OmegaPersistentStatusRow] — call from ChatScreen above every per-agent strip. */
 @Composable
 fun OmegaPersistentStatusRowHolder() {
     val context = LocalContext.current
@@ -305,6 +294,18 @@ fun OmegaPersistentStatusRow(
     }
 }
 
+
+/**
+ * Antigravity chat controls above the input, like Claude Code's strip: the command permission preset, the model's
+ * thinking level and the context window. Each chip shows what the hub reported, and one it has not reported yet is
+ * left out: the preset once the hub's settings are read, the level only for a model the hub groups by level (Gemini 4
+ * Hydrogen: Low … Extra High), the context once the chat has a reading.
+ *
+ * [isCloud]: a cloud chat runs in Google's cloud, where the hub's command presets don't apply (no preset chip).
+ * [hubOnline]: the hub answers; the presets are read once it does.
+ * [onCompact]: sends `/compact` (null when the hub has no such command or the chat is busy).
+ */
+@Composable
 fun AgyControlsStrip(
     viewModel: ChatViewModel,
     isCloud: Boolean,
