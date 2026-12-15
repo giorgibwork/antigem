@@ -57,6 +57,7 @@ class AutomationAccessibilityService : AccessibilityService() {
             event.packageName?.toString()?.let { foregroundPackage = it }
             event.className?.toString()?.let { foregroundClass = it }
         }
+        ai.antigem.data.singularity.OmegaScrollObserver.onAccessibilityEvent(this, event)
     }
 
     override fun onInterrupt() {}

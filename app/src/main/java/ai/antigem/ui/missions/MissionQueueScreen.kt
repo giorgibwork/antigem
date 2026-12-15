@@ -11,6 +11,7 @@ import ai.antigem.data.intake.OmegaPersistentContract
 import ai.antigem.data.intake.OmegaPersistentService
 import ai.antigem.data.intake.PersistentState
 import ai.antigem.ui.onboarding.OmegaApexPackCard
+import ai.antigem.ui.singularity.OmegaSingularityHub
 import android.content.Intent
 import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -153,6 +154,7 @@ fun MissionQueueScreen(
     var captureBusy by remember { mutableStateOf(false) }
     var captureError by remember { mutableStateOf<String?>(null) }
     var showApexPacks by remember { mutableStateOf(false) }
+    var showSingularity by remember { mutableStateOf(false) }
     var persistentState by remember { mutableStateOf(PersistentState()) }
     var persistentBusy by remember { mutableStateOf(false) }
     var persistentMinutes by remember { mutableStateOf<Int?>(null) }
@@ -412,6 +414,23 @@ fun MissionQueueScreen(
                 )
             }
             Spacer(modifier = Modifier.width(4.dp))
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50.dp))
+                    .background(BgSurface1)
+                    .border(1.dp, AccentCyan, RoundedCornerShape(50.dp))
+                    .clickable { showSingularity = true }
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "⚡ OS",
+                    color = AccentCyan,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Spacer(modifier = Modifier.width(4.dp))
             IconButton(onClick = { scope.launch { loadBoard() } }) {
                 Icon(
                     imageVector = Icons.Outlined.Refresh,
@@ -422,6 +441,13 @@ fun MissionQueueScreen(
             }
         }
 
+        if (showSingularity) {
+            OmegaSingularityHub(
+                onClose = { showSingularity = false; scope.launch { loadBoard() } },
+                onOpenInChat = { prompt -> showSingularity = false; onOpenInChat(prompt) },
+                modifier = Modifier.weight(1f)
+            )
+        } else {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -871,7 +897,9 @@ fun MissionQueueScreen(
                 }
             }
         }
+        }
 
+        if (!showSingularity) {
         // Quick capture bar (thumb zone)
         Column(
             modifier = Modifier
@@ -1001,6 +1029,7 @@ fun MissionQueueScreen(
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp)
                 )
             }
+        }
         }
     }
 

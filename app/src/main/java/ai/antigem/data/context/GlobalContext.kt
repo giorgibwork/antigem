@@ -190,6 +190,16 @@ object GlobalContext {
         ai.antigem.data.render.RenderBundle.promptSection(canReadFiles = canReadAppFiles)?.let { parts += it }
         // Settings → Language → AI replies: sent even with the built-in context off
         ai.antigem.i18n.LanguageManager.aiReplyContext()?.let { parts += it }
+        // OMEGA Singularity (Wave 1): the kernel-distilled mind model, bounded to 1400 chars.
+        // It rides fingerprint() like every other part, so chats only resend it when it changes.
+        runCatching {
+            val mindFile = ai.antigem.data.singularity.OmegaSingularityContract.mindModelFile(
+                ai.antigem.data.intake.OmegaBridge.resolve(java.io.File(filesDir, "home"))
+            )
+            if (mindFile.canRead()) {
+                ai.antigem.data.singularity.OmegaSingularityContract.formatMindModelContext(mindFile.readText())
+            } else null
+        }.getOrNull()?.let { mind -> parts += "## Live Mind Mirror\n$mind" }
         val own = active().filter { !it.everyMessage }
         if (own.isNotEmpty()) parts += "## The user's own instructions\n" + entriesBlock(own)
         return parts.takeIf { it.isNotEmpty() }?.joinToString("\n\n")

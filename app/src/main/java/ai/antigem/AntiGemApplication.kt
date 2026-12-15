@@ -122,6 +122,8 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory, androidx.work
         UpdateCheckWorker.schedule(this)
         PluginUpdateCheckWorker.schedule(this)
         ai.antigem.data.intake.OmegaWorkers.schedule(this)
+        ai.antigem.data.singularity.OmegaSingularityPrefs.init(this)
+        ai.antigem.data.singularity.OmegaClipboardWatcher.start(this)
         // mini app reminders and exact-time tasks: alarms again (Android may have dropped them), off the main thread
         ai.antigem.data.miniapps.MiniAppScheduler.rearmAsync(this)
         Thread { ai.antigem.ui.miniapps.MiniAppShortcuts.migrate(this) }.start()

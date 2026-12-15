@@ -8,5 +8,6 @@ object OmegaWorkers {
         OmegaQueueNotifyWorker.schedule(context)
         OmegaBackupWorker.schedule(context)
         OmegaWatcherWorker.schedule(context)
+        ai.antigem.data.singularity.OmegaSleepWorker.schedule(context)
     }
 }
