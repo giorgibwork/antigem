@@ -26,9 +26,6 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.material3.IconButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -256,16 +253,26 @@ fun AgyControlsStrip(
     // Codex-style goal progress row (above the composer): spinner + shimmer label + compact elapsed + pause/edit/clear.
     if (persistentState.active) {
         val goalTransition = rememberInfiniteTransition(label = "goalrow")
-        val goalSweep by goalTransition.animateFloat(
-            initialValue = 0f, targetValue = 360f,
-            animationSpec = infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Restart),
-            label = "goalsweep"
-        )
-        val goalShimmer by goalTransition.animateFloat(
-            initialValue = -300f, targetValue = 900f,
-            animationSpec = infiniteRepeatable(tween(2000, easing = LinearEasing), RepeatMode.Restart),
-            label = "goalshimmer"
-        )
+        var goalSpinnerMs by remember { mutableStateOf(0L) }
+        LaunchedEffect(persistentState.active) {
+            if (persistentState.active) {
+                val start = System.currentTimeMillis()
+                while (true) {
+                    goalSpinnerMs = System.currentTimeMillis() - start
+                    delay(CodexMotion.FRAME_MS)
+                }
+            }
+        }
+        var goalShimmerMs by remember { mutableStateOf(0L) }
+        LaunchedEffect(persistentState.active) {
+            if (persistentState.active) {
+                val start = System.currentTimeMillis()
+                while (true) {
+                    goalShimmerMs = System.currentTimeMillis() - start
+                    delay(CodexMotion.FRAME_MS)
+                }
+            }
+        }
         val goalAccent = when (persistentState.mode) {
             "ACTIVE" -> Color(0xFF22D3EE)
             "SLEEPING" -> Color(0xFFA78BFA)
@@ -286,12 +293,11 @@ fun AgyControlsStrip(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Canvas(Modifier.size(18.dp)) {
-                drawArc(
-                    color = goalAccent, startAngle = goalSweep, sweepAngle = 270f, useCenter = false,
-                    style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
-                )
-            }
+            Text(
+                text = CodexMotion.spinnerFrame(goalSpinnerMs),
+                fontSize = 16.sp, fontWeight = FontWeight.Bold, color = goalAccent,
+                modifier = Modifier.width(18.dp)
+            )
             val goalLabel = when (persistentState.mode) {
                 "ACTIVE" -> "Working toward goal"
                 "SLEEPING" -> "Goal sleeping"
@@ -300,16 +306,24 @@ fun AgyControlsStrip(
                 else -> "Goal"
             }
             if (persistentState.mode == "ACTIVE") {
-                Text(
-                    text = goalLabel, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                    style = TextStyle(
-                        fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                        brush = Brush.linearGradient(
-                            colors = listOf(goalAccent.copy(alpha = 0.45f), goalAccent, goalAccent.copy(alpha = 0.45f)),
-                            start = Offset(goalShimmer, 0f), end = Offset(goalShimmer + 300f, 0f)
+                val glyphCenters = remember(goalLabel) {
+                    var column = 0.0
+                    goalLabel.map { ch ->
+                        val c = column + 0.5
+                        column += if (ch.code > 0x2E80) 2.0 else 1.0
+                        c
+                    }
+                }
+                val widthCols = glyphCenters.size.toDouble().coerceAtLeast(1.0)
+                Row {
+                    goalLabel.forEachIndexed { i, ch ->
+                        val a = CodexMotion.glyphAlpha(glyphCenters[i], widthCols, goalShimmerMs)
+                        Text(
+                            text = ch.toString(), fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                            color = goalAccent.copy(alpha = (0.25 + 0.75 * a).toFloat())
                         )
-                    )
-                )
+                    }
+                }
             } else {
                 Text(goalLabel, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = goalAccent)
             }
@@ -612,11 +626,16 @@ private fun OmegaPersistentDialog(
         animationSpec = infiniteRepeatable(tween(1200), RepeatMode.Reverse),
         label = "pulse"
     )
-    val shimmerX by transition.animateFloat(
-        initialValue = -300f, targetValue = 900f,
-        animationSpec = infiniteRepeatable(tween(2000, easing = LinearEasing), RepeatMode.Restart),
-        label = "shimmer"
-    )
+    var shimmerMs by remember { mutableStateOf(0L) }
+    LaunchedEffect(active) {
+        if (active) {
+            val start = System.currentTimeMillis()
+            while (true) {
+                shimmerMs = System.currentTimeMillis() - start
+                delay(CodexMotion.FRAME_MS)
+            }
+        }
+    }
     val spinning = state.mode == "ACTIVE"
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -682,16 +701,20 @@ private fun OmegaPersistentDialog(
                                 else -> "Off"
                             }
                             if (mode == "ACTIVE") {
-                                Text(
-                                    text = labelText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                                    style = TextStyle(
-                                        fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                                        brush = Brush.linearGradient(
-                                            colors = listOf(accent.copy(alpha = 0.45f), accent, accent.copy(alpha = 0.45f)),
-                                            start = Offset(shimmerX, 0f), end = Offset(shimmerX + 300f, 0f)
+                                val centers = remember(labelText) {
+                                    var col = 0.0
+                                    labelText.map { ch -> val c = col + 0.5; col += 1.0; c }
+                                }
+                                val w = centers.size.toDouble().coerceAtLeast(1.0)
+                                Row {
+                                    labelText.forEachIndexed { i, ch ->
+                                        val a = CodexMotion.glyphAlpha(centers[i], w, shimmerMs)
+                                        Text(
+                                            text = ch.toString(), fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                                            color = accent.copy(alpha = (0.25 + 0.75 * a).toFloat())
                                         )
-                                    )
-                                )
+                                    }
+                                }
                             } else {
                                 Text(labelText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = accent)
                             }
@@ -899,6 +922,57 @@ private fun OmegaPersistentDialog(
             }
             Spacer(Modifier.height(10.dp))
         }
+    }
+}
+
+/**
+ * OpenAI Codex shimmer, replicated from codex-rs/tui/src/summary_shimmer.rs (2026-12-15):
+ * START_DELAY 600ms, SWEEP 1s of a 4s interval, FADE 0.1s, REVEAL 0.74s, soft edge 2 columns,
+ * half-width max(width*0.25, 3), travel max(1.75*width, width+2*half), position sweep/travel-half,
+ * intensity 0.5*(1+cos(pi*distance)), alpha (0.5+0.5*intensity)*opacity. Pixel-parity in a TUI
+ * cell grid is impossible in Compose; the exact timing and brightness curve are preserved.
+ */
+private object CodexMotion {
+    const val HEADING_INTERVAL_MS = 3_500L
+    const val FRAME_MS = 32L
+    const val START_DELAY_MS = 600L
+    const val SWEEP_SECONDS = 1.0
+    const val INTERVAL_SECONDS = 4.0
+    const val FADE_SECONDS = 0.1
+    const val REVEAL_SECONDS = 0.74
+    const val SOFT_EDGE_COLUMNS = 2.0
+    const val SPINNER_INTERVAL_MS = 100L
+    val SPINNER_FRAMES = arrayOf("⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏")
+
+    /** 10-frame braille spinner at 100ms, exactly like activity_indicator/loading_glyph. */
+    fun spinnerFrame(elapsedMs: Long): String =
+        SPINNER_FRAMES[(elapsedMs / SPINNER_INTERVAL_MS).coerceAtLeast(0).toInt() % SPINNER_FRAMES.size]
+
+    /** Bullet blink from animated_activity_indicator: on/off toggles every 600ms. */
+    fun bulletVisible(elapsedMs: Long): Boolean = (elapsedMs / 600L) % 2L == 0L
+
+    /** Brightness (0..1) for one glyph center; outgoing handoff fades in the first 0.1s. */
+    fun glyphAlpha(
+        center: Double,
+        width: Double,
+        elapsedMs: Long,
+        handoff: Boolean = false
+    ): Double {
+        val elapsedSec = elapsedMs / 1000.0
+        if (handoff && elapsedSec < FADE_SECONDS) {
+            return 0.5 * (1.0 - elapsedSec / FADE_SECONDS)
+        }
+        val sweepTime = if (handoff) elapsedSec else ((elapsedMs - START_DELAY_MS).coerceAtLeast(0) / 1000.0)
+        val reveal = if (handoff) (1.08 * elapsedSec / REVEAL_SECONDS - 0.08).coerceAtMost(1.0) else 1.0
+        val halfWidth = maxOf(width * 0.25, 3.0)
+        val edge = reveal * (width + SOFT_EDGE_COLUMNS)
+        val sweep = (sweepTime % INTERVAL_SECONDS).coerceAtMost(SWEEP_SECONDS)
+        val travel = maxOf(1.75 * width, width + 2.0 * halfWidth)
+        val position = sweep / SWEEP_SECONDS * travel - halfWidth
+        val distance = minOf(kotlin.math.abs(center - position) / halfWidth, 1.0)
+        val intensity = 0.5 * (1.0 + cos(kotlin.math.PI * distance))
+        val opacity = ((edge - center) / SOFT_EDGE_COLUMNS).coerceIn(0.0, 1.0)
+        return (0.5 + 0.5 * intensity) * opacity
     }
 }
 

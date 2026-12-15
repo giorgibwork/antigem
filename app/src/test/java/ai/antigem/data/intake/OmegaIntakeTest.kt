@@ -1130,4 +1130,27 @@ class OmegaIntakeTest {
         assertEquals(0, parsedCamel.pendingFollowups)
         assertEquals("", parsedCamel.worktreePath)
     }
+
+    @Test fun codexMotionMatchesSourceConstants() {
+        assertEquals(3500L, ai.antigem.ui.chat.CodexMotion.HEADING_INTERVAL_MS)
+        assertEquals(32L, ai.antigem.ui.chat.CodexMotion.FRAME_MS)
+        assertEquals(600L, ai.antigem.ui.chat.CodexMotion.START_DELAY_MS)
+        assertEquals(100L, ai.antigem.ui.chat.CodexMotion.SPINNER_INTERVAL_MS)
+        assertEquals(10, ai.antigem.ui.chat.CodexMotion.SPINNER_FRAMES.size)
+        assertEquals("⠋", ai.antigem.ui.chat.CodexMotion.spinnerFrame(0L))
+        assertEquals("⠙", ai.antigem.ui.chat.CodexMotion.spinnerFrame(100L))
+        assertEquals("⠏", ai.antigem.ui.chat.CodexMotion.spinnerFrame(900L))
+        assertEquals("⠋", ai.antigem.ui.chat.CodexMotion.spinnerFrame(1000L))
+        // Before the 600ms start delay the band sits off-label: minimum brightness is 0.5 (source formula).
+        assertEquals(0.5, ai.antigem.ui.chat.CodexMotion.glyphAlpha(1.0, 10.0, 0L), 0.0001)
+        // Handoff fades the outgoing text to zero exactly at 0.1s.
+        assertEquals(0.5, ai.antigem.ui.chat.CodexMotion.glyphAlpha(1.0, 10.0, 0L, handoff = true), 0.0001)
+        assertEquals(0.0, ai.antigem.ui.chat.CodexMotion.glyphAlpha(1.0, 10.0, 100L, handoff = true), 0.0001)
+        // Shimmer is bounded 0..1 at every phase of the 4s cycle.
+        for (ms in listOf(0L, 600L, 900L, 1200L, 2500L, 4000L, 4600L)) {
+            val a = ai.antigem.ui.chat.CodexMotion.glyphAlpha(5.0, 10.0, ms)
+            assertTrue("alpha $a at $ms", a in 0.0..1.0)
+        }
+    }
+
 }
