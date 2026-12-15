@@ -3623,6 +3623,8 @@ fun ChatScreen(
                             onOpenSubagent = { id -> fileLinkHandler.onOpenConversation(id) }
                         )
                     }
+                    // OMEGA Persistent Mode: Codex-style one-line status above the composer, in every chat type.
+                    ai.antigem.ui.chat.OmegaPersistentStatusRowHolder()
                     if (isOpenCodeChat) {
                         ai.antigem.ui.opencode.OpenCodeControlsStrip(viewModel.openCodeBackend)
                     }

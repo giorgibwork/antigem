@@ -185,6 +185,126 @@ private fun tokens(n: Int): String = when {
  * [onCompact]: sends `/compact` (null when the hub has no such command or the chat is busy).
  */
 @Composable
+/** State holder for [OmegaPersistentStatusRow] — call from ChatScreen above every per-agent strip. */
+@Composable
+fun OmegaPersistentStatusRowHolder() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var state by remember { mutableStateOf(ai.antigem.data.intake.PersistentState()) }
+    var nowSec by remember { mutableStateOf(System.currentTimeMillis() / 1000.0) }
+    var showDetails by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            try {
+                val paths = OmegaBridge.resolve(File(OmegaIntake.homePath(context)))
+                val f = ai.antigem.data.intake.OmegaPersistentContract.stateFile(paths)
+                state = ai.antigem.data.intake.OmegaPersistentContract.parseState(if (f.canRead()) f.readText() else "")
+            } catch (_: Exception) { state = ai.antigem.data.intake.PersistentState() }
+            delay(1000)
+        }
+    }
+    LaunchedEffect(Unit) { while (true) { nowSec = System.currentTimeMillis() / 1000.0; delay(1000) } }
+    OmegaPersistentStatusRow(context, state, nowSec, scope) { showDetails = true }
+    if (showDetails && state.active) {
+        OmegaPersistentDialog(
+            state = state,
+            onDismiss = { showDetails = false },
+            onStart = { _, _ -> showDetails = false },
+            onPause = {}, onResume = {}, onStop = {}, onSteer = {}, onFollowUp = {}, onOpenMissions = {}
+        )
+    }
+}
+
+/** Shared Codex-style status row: rendered above the composer in every chat type (AGY, OpenCode, Codex, local). */
+@Composable
+fun OmegaPersistentStatusRow(
+    context: Context,
+    state: PersistentState,
+    nowSec: Double,
+    scope: CoroutineScope,
+    openDetails: () -> Unit
+) {
+    // Codex-style goal progress row (above the composer): spinner + shimmer label + compact elapsed + pause/edit/clear.
+    if (state.active) {
+        val goalTransition = rememberInfiniteTransition(label = "goalrow")
+        var goalSpinnerMs by remember { mutableStateOf(0L) }
+        LaunchedEffect(state.active) {
+            if (state.active) {
+                val start = System.currentTimeMillis()
+                while (true) {
+                    goalSpinnerMs = System.currentTimeMillis() - start
+                    delay(CodexMotion.FRAME_MS)
+                }
+            }
+        }
+        var goalShimmerMs by remember { mutableStateOf(0L) }
+        LaunchedEffect(state.active) {
+            if (state.active) {
+                val start = System.currentTimeMillis()
+                while (true) {
+                    goalShimmerMs = System.currentTimeMillis() - start
+                    delay(CodexMotion.FRAME_MS)
+                }
+            }
+        }
+        val goalAccent = when (state.mode) {
+            "ACTIVE" -> Color(0xFF22D3EE)
+            "SLEEPING" -> Color(0xFFA78BFA)
+            "PAUSED" -> Color(0xFFF59E0B)
+            "ESCALATED" -> Color(0xFFF43F5E)
+            else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = CodexMotion.spinnerFrame(goalSpinnerMs),
+                fontSize = 12.sp, fontWeight = FontWeight.Bold, color = goalAccent,
+                modifier = Modifier.width(18.dp)
+            )
+            val statusLine = OmegaPersistentContract.statusLine(state, nowSec)
+            val headerWord = statusLine.substringBefore(" (")
+            val tail = statusLine.substring(headerWord.length)
+            if (state.mode == "ACTIVE") {
+                val centers = remember(headerWord) { headerWord.indices.map { it + 0.5 } }
+                val w = centers.size.toDouble().coerceAtLeast(1.0)
+                Row {
+                    headerWord.forEachIndexed { i, ch ->
+                        val a = CodexMotion.glyphAlpha(centers[i], w, goalShimmerMs)
+                        Text(
+                            text = ch.toString(), fontSize = 11.sp,
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                            color = goalAccent.copy(alpha = (0.25 + 0.75 * a).toFloat())
+                        )
+                    }
+                }
+            } else {
+                Text(headerWord, fontSize = 11.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, color = goalAccent)
+            }
+            Text(
+                text = tail, fontSize = 10.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+                maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Clip
+            )
+            TextButton(onClick = { openDetails() }) {
+                Text("details", fontSize = 11.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+            }
+            TextButton(onClick = {
+                scope.launch {
+                    val pathsNow = OmegaBridge.resolve(File(OmegaIntake.homePath(context)))
+                    OmegaIntake.runKernelCommandSuspend(context, "omega-persistent-stop", OmegaPersistentContract.buildStopCommand(pathsNow))
+                    OmegaPersistentService.stop(context)
+                }
+            }) {
+                Text("clear", fontSize = 11.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f))
+            }
+        }
+    }
+}
+
 fun AgyControlsStrip(
     viewModel: ChatViewModel,
     isCloud: Boolean,
@@ -250,89 +370,8 @@ fun AgyControlsStrip(
     val persistentChip = !isCloud
     if (preset == null && (model == null || levels.size < 2) && usage == null && !browserChip && !persistentChip && !PromptNav.available) return
 
-    // Codex-style goal progress row (above the composer): spinner + shimmer label + compact elapsed + pause/edit/clear.
-    if (persistentState.active) {
-        val goalTransition = rememberInfiniteTransition(label = "goalrow")
-        var goalSpinnerMs by remember { mutableStateOf(0L) }
-        LaunchedEffect(persistentState.active) {
-            if (persistentState.active) {
-                val start = System.currentTimeMillis()
-                while (true) {
-                    goalSpinnerMs = System.currentTimeMillis() - start
-                    delay(CodexMotion.FRAME_MS)
-                }
-            }
-        }
-        var goalShimmerMs by remember { mutableStateOf(0L) }
-        LaunchedEffect(persistentState.active) {
-            if (persistentState.active) {
-                val start = System.currentTimeMillis()
-                while (true) {
-                    goalShimmerMs = System.currentTimeMillis() - start
-                    delay(CodexMotion.FRAME_MS)
-                }
-            }
-        }
-        val goalAccent = when (persistentState.mode) {
-            "ACTIVE" -> Color(0xFF22D3EE)
-            "SLEEPING" -> Color(0xFFA78BFA)
-            "PAUSED" -> Color(0xFFF59E0B)
-            "ESCALATED" -> Color(0xFFF43F5E)
-            else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
-        }
-        fun persistentCommand(tag: String, command: String, restartService: Boolean) {
-            persistentScope.launch {
-                val pathsNow = OmegaBridge.resolve(File(OmegaIntake.homePath(androidContext)))
-                OmegaIntake.runKernelCommandSuspend(androidContext, tag, command)
-                if (restartService) OmegaPersistentService.start(androidContext) else OmegaPersistentService.stop(androidContext)
-                persistentState = loadPersistentState(androidContext)
-            }
-        }
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                text = CodexMotion.spinnerFrame(goalSpinnerMs),
-                fontSize = 16.sp, fontWeight = FontWeight.Bold, color = goalAccent,
-                modifier = Modifier.width(18.dp)
-            )
-            val statusLine = OmegaPersistentContract.statusLine(persistentState, persistentNowSec)
-            val headerWord = statusLine.substringBefore(" (")
-            val tail = statusLine.substring(headerWord.length)
-            if (persistentState.mode == "ACTIVE") {
-                val centers = remember(headerWord) { headerWord.indices.map { it + 0.5 } }
-                val w = centers.size.toDouble().coerceAtLeast(1.0)
-                Row {
-                    headerWord.forEachIndexed { i, ch ->
-                        val a = CodexMotion.glyphAlpha(centers[i], w, goalShimmerMs)
-                        Text(
-                            text = ch.toString(), fontSize = 13.sp,
-                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                            color = goalAccent.copy(alpha = (0.25 + 0.75 * a).toFloat())
-                        )
-                    }
-                }
-            } else {
-                Text(headerWord, fontSize = 13.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, color = goalAccent)
-            }
-            Text(
-                text = tail, fontSize = 12.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
-                modifier = Modifier.weight(1f)
-            )
-            TextButton(onClick = { persistentDialog = true }) {
-                Text("details", fontSize = 11.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
-            }
-            TextButton(onClick = {
-                persistentCommand("omega-persistent-stop", OmegaPersistentContract.buildStopCommand(OmegaBridge.resolve(File(OmegaIntake.homePath(androidContext)))), false)
-            }) {
-                Text("clear", fontSize = 11.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f))
-            }
-        }
-    }
+    OmegaPersistentStatusRow(androidContext, persistentState, persistentNowSec, persistentScope) { persistentDialog = true }
+
     Row(
         modifier = modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
