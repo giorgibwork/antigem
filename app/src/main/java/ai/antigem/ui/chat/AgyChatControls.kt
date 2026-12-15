@@ -932,7 +932,7 @@ private fun OmegaPersistentDialog(
  * intensity 0.5*(1+cos(pi*distance)), alpha (0.5+0.5*intensity)*opacity. Pixel-parity in a TUI
  * cell grid is impossible in Compose; the exact timing and brightness curve are preserved.
  */
-private object CodexMotion {
+internal object CodexMotion {
     const val HEADING_INTERVAL_MS = 3_500L
     const val FRAME_MS = 32L
     const val START_DELAY_MS = 600L
