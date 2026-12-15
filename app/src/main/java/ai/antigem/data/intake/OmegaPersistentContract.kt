@@ -118,6 +118,19 @@ object OmegaPersistentContract {
         return "${hhmm(elapsedMinutes)} / ${hhmm(budget)}"
     }
 
+    /** Codex-style compact elapsed: "45s", "4m 39s", "2h 03m 09s" (0 when not started / clock before start). */
+    fun formatElapsedCompact(state: PersistentState, nowEpochSec: Double): String {
+        val secs = if (state.startedTs <= 0.0) 0L else (nowEpochSec - state.startedTs).toLong().coerceAtLeast(0L)
+        val h = secs / 3600
+        val m = (secs % 3600) / 60
+        val sec = secs % 60
+        return when {
+            h > 0 -> String.format(Locale.US, "%dh %02dm %02ds", h, m, sec)
+            m > 0 -> String.format(Locale.US, "%dm %02ds", m, sec)
+            else -> "${sec}s"
+        }
+    }
+
     fun chipLabel(state: PersistentState, armedMinutes: Int?): String {
         if (state.active && state.mode == "ACTIVE") {
             return "∞ ACTIVE · P${state.passNum.coerceAtLeast(1)}"
