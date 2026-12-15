@@ -237,7 +237,7 @@ fun OmegaSingularityHub(
                     .background(SingSurface1)
                     .border(1.dp, SingEmerald, RoundedCornerShape(50.dp))
                     .clickable(enabled = !busy) {
-                        runKernel("connect-all", OmegaSingularityContract.buildSingularityConnectCommand(paths))
+                        runKernel("connect-all", OmegaSingularityContract.buildSingularityConnectCommand(paths()))
                     }
                     .padding(horizontal = 10.dp, vertical = 5.dp),
                 contentAlignment = Alignment.Center
