@@ -59,6 +59,7 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
         }
     }
     var enablingViaAdb by remember { mutableStateOf(false) }
+    var showAdvanced by remember { mutableStateOf(false) }
     var adbError by remember { mutableStateOf<String?>(null) }
     val adbDevice = adb.connectedDevice
     LaunchedEffect(Unit) {
@@ -102,22 +103,20 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
             }
         }
 
-        Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.error.copy(alpha = 0.08f)) {
-            Row(Modifier.padding(14.dp)) {
-                Icon(Icons.Outlined.WarningAmber, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    L.settings.androidAutomation.thisGivesAiAgentsFullControl,
-                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
-                )
-            }
-        }
+        Text(
+            L.settings.androidAutomation.calmWarning,
+            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+            modifier = Modifier.padding(horizontal = 4.dp)
+        )
+
+        val screenshots = AndroidAutomation.canTakeScreenshots()
 
         // 1. Accessibility service (required)
         SearchableSetting(SettingsSection.ANDROID_AUTOMATION, L.settings.androidAutomation.accessibilityService, hint = L.settings.androidAutomation.readsTheScreenTapsSwipesTypes, keywords = "permission tap control") {
             StepCard(1, L.settings.androidAutomation.accessibilityService, if (running) L.common.allowed else L.common.required, cardBg, cardBorder, badgeColor = if (running) QuotaGreen else Amber) {
                 Hint(L.settings.androidAutomation.readsTheScreenTapsSwipesTypes)
                 CheckRow(L.settings.androidAutomation.antigemAndroidAutomation, running)
+                if (screenshots) Hint(L.settings.androidAutomation.includedWithTheAccessibilityServiceApps)
                 if (!running) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = { AndroidAutomation.openAccessibilitySettings(context) }) { Text(L.settings.androidAutomation.openAccessibility) }
@@ -154,20 +153,16 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
             }
         }
 
-        // 2. Screenshots come with the service on Android 11+
-        val screenshots = AndroidAutomation.canTakeScreenshots()
-        SearchableSetting(SettingsSection.ANDROID_AUTOMATION, L.settings.androidAutomation.screenshots, keywords = "screen capture image") {
-            StepCard(2, L.settings.androidAutomation.screenshots, if (screenshots && running) L.common.allowed else null, cardBg, cardBorder) {
-                Hint(
-                    if (screenshots) L.settings.androidAutomation.includedWithTheAccessibilityServiceApps
-                    else L.settings.androidAutomation.android10AndOlderCantTake
-                )
+        // Extra power tools (optional), folded away until tapped: shell access + the hidden screen.
+        if (!showAdvanced) {
+            OutlinedButton(onClick = { showAdvanced = true }, modifier = Modifier.fillMaxWidth()) {
+                Text(L.settings.androidAutomation.extraToolsTitle)
             }
-        }
+        } else {
 
-        // 3. Shell access (optional): ADB, Shizuku or root, picked in ADB Connect
+        // 2. Shell access (optional): ADB, Shizuku or root, picked in ADB Connect
         SearchableSetting(SettingsSection.ANDROID_AUTOMATION, L.settings.androidAutomation.shellAccessOptional, hint = L.settings.androidAutomation.addsWhatAccessibilityCantDoPressing, keywords = "adb shizuku root") {
-            StepCard(3, L.settings.androidAutomation.shellAccessOptional, if (accessReady) L.common.ready else L.common.optional, cardBg, cardBorder,
+            StepCard(2, L.settings.androidAutomation.shellAccessOptional, if (accessReady) L.common.ready else L.common.optional, cardBg, cardBorder,
                 badgeColor = if (accessReady) QuotaGreen else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)) {
                 Hint(L.settings.androidAutomation.addsWhatAccessibilityCantDoPressing)
                 CheckRow("${accessMode.label} ready", accessReady)
@@ -176,8 +171,10 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
             }
         }
 
-        // 4. Virtual screen (Android 11+): apps the AI opens run on a hidden second screen
+        // 3. Virtual screen (Android 11+): apps the AI opens run on a hidden second screen
         if (ai.antigem.data.vscreen.VScreen.isSupported()) ai.antigem.ui.vscreen.VScreenSettingsCard(cardBg, cardBorder, accessReady)
+
+        }
 
         // Next step
         Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = cardBg), border = cardBorder) {

@@ -12,11 +12,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,7 +62,12 @@ class SettingsRowItem(
     )
 }
 
-/** A page of settings rows: rounded groups (no titles) like a phone's settings app; empty groups are skipped. */
+/**
+ * A page of settings rows: rounded groups like a phone's settings app; empty groups are skipped.
+ * [groupTitles] (aligned with [groups] by index; null = no title) puts a plain heading above a group.
+ * Groups whose index is in [collapsedGroups] start folded behind their title row (tap to open) —
+ * used for the "advanced tools" group so the main menu stays short for normal use.
+ */
 @Composable
 fun SettingsRowList(
     groups: List<List<SettingsRowItem>>,
@@ -65,8 +75,11 @@ fun SettingsRowList(
     modifier: Modifier = Modifier,
     scrollState: ScrollState = rememberScrollState(),
     // above the groups, scrolling with them (the main page's search pill)
-    header: (@Composable () -> Unit)? = null
+    header: (@Composable () -> Unit)? = null,
+    groupTitles: List<String?> = emptyList(),
+    collapsedGroups: Set<Int> = emptySet()
 ) {
+    var folded by remember { mutableStateOf(collapsedGroups) }
     // iOS-style bounce, also when the page is short and cannot scroll
     Column(
         modifier.fillMaxSize()
@@ -75,7 +88,34 @@ fun SettingsRowList(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         header?.invoke()
-        groups.filter { it.isNotEmpty() }.forEach { SettingsRowGroup(it, cardBg) }
+        groups.withIndex().filter { it.value.isNotEmpty() }.forEach { (index, group) ->
+            val title = groupTitles.getOrNull(index)
+            val isFolded = index in folded
+            if (title != null) {
+                val collapsible = index in collapsedGroups
+                Row(
+                    Modifier.fillMaxWidth()
+                        .then(if (collapsible) Modifier.clickable { folded = if (isFolded) folded - index else folded + index } else Modifier)
+                        .padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (collapsible) {
+                        Icon(
+                            if (isFolded) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.Filled.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+            if (!isFolded) SettingsRowGroup(group, cardBg)
+        }
     }
 }
 

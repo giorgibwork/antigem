@@ -49,7 +49,7 @@ fun VScreenSettingsCard(cardBg: Color, cardBorder: BorderStroke, accessReady: Bo
     var idle by remember { mutableIntStateOf(VScreen.idleMinutes(context)) }
     val state by VScreen.state.collectAsState()
 
-    StepCard(4, L.vscreen.settingsCard.title, if (state.running) L.vscreen.settingsCard.running else if (enabled) L.common.on else L.common.optional,
+    StepCard(3, L.vscreen.settingsCard.title, if (state.running) L.vscreen.settingsCard.running else if (enabled) L.common.on else L.common.optional,
         cardBg, cardBorder, badgeColor = if (enabled) QuotaGreen else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)) {
         Hint(L.vscreen.settingsCard.hint)
         Row(verticalAlignment = Alignment.CenterVertically) {

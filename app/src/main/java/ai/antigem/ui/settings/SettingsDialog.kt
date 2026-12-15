@@ -1363,16 +1363,6 @@ private fun MainSettingsMenu(
                 row(SettingsSection.APPEARANCE, Icons.Outlined.Tune, c.accentAlt),
                 row(SettingsSection.PETS, Icons.Outlined.Pets, c.accentPink, petValue),
                 row(SettingsSection.HOME_SCREEN, Icons.Outlined.Widgets, c.accentTeal),
-                row(SettingsSection.FILE_PICKER, Icons.Outlined.FolderShared, c.warning, if (filePickerOn) L.common.on else L.common.off),
-                stemRow,
-                // where agents run (Termux, Ubuntu chroot or a server), and whether the app reaches it
-                row(SettingsSection.SERVERS, Icons.Outlined.Dns, c.info,
-                    when {
-                        ai.antigem.data.preferences.AuthPreferences.currentRemoteMode -> L.common.server
-                        ai.antigem.data.local.chroot.ChrootManager.isActiveNow() -> L.common.ubuntuChroot
-                        else -> "AntiGem"
-                    } + if (serverColor == QuotaGreen) "" else " · $serverValue", serverColor),
-                pcRow
             ),
             listOfNotNull(
                 row(SettingsSection.AGENTS, Icons.Outlined.SmartToy, MaterialTheme.colorScheme.primary, when {
@@ -1407,17 +1397,41 @@ private fun MainSettingsMenu(
                 if (localOn) row(SettingsSection.LOCAL, Icons.Outlined.Memory, ai.antigem.ui.components.LocalAccent) else null,
                 row(SettingsSection.TEAMS, Icons.Outlined.Groups, c.accentIndigo),
                 row(SettingsSection.JARVIS, Icons.Outlined.RecordVoiceOver, c.accentTeal, if (jarvisOn) L.common.on else L.common.off,
-                    if (jarvisOn) QuotaGreen else null)
-            ),
-            listOf(
+                    if (jarvisOn) QuotaGreen else null),
                 row(SettingsSection.WEBVIEW_EXTENSIONS, Icons.Outlined.Extension, c.accentAlt),
                 row(SettingsSection.SLASH_COMMANDS, Icons.Outlined.Bolt, c.warning),
-                checkpointsRow
             ),
-            listOfNotNull(
+            listOf(
+                row(SettingsSection.FILE_PICKER, Icons.Outlined.FolderShared, c.warning, if (filePickerOn) L.common.on else L.common.off),
+                stemRow,
+                // where agents run (Termux, Ubuntu chroot or a server), and whether the app reaches it
+                row(SettingsSection.SERVERS, Icons.Outlined.Dns, c.info,
+                    when {
+                        ai.antigem.data.preferences.AuthPreferences.currentRemoteMode -> L.common.server
+                        ai.antigem.data.local.chroot.ChrootManager.isActiveNow() -> L.common.ubuntuChroot
+                        else -> "AntiGem"
+                    } + if (serverColor == QuotaGreen) "" else " · $serverValue", serverColor),
+                pcRow,
                 row(SettingsSection.TERMINAL, Icons.Outlined.Terminal, c.accentIndigo,
                     if (useSshTerminal || ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) "SSH" else L.settings.dialog.local),
+            ),
+            listOfNotNull(
+                checkpointsRow,
+                if (isLocalToolsInstalled && !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode)
+                    row(SettingsSection.BACKUPS, Icons.Outlined.Backup, c.info) else null,
+                row(SettingsSection.DATA_PROTECTION, Icons.Outlined.Security, c.success)
+            ),
+            listOfNotNull(
                 githubRow,
+                row(SettingsSection.UPDATES, Icons.Outlined.SystemUpdateAlt, c.info),
+                row(SettingsSection.TROUBLESHOOT, Icons.Outlined.HealthAndSafety, c.warning),
+                row(SettingsSection.ABOUT, Icons.Outlined.Info, c.accentAlt, "v${BuildConfig.VERSION_NAME}"),
+                // unlocked in About (the version, 7 taps); Diagnostics & Performance is in it
+                if (ai.antigem.data.debug.DeveloperOptions.enabled) row(SettingsSection.DEVELOPER, Icons.Outlined.DeveloperMode, c.accentIndigo,
+                    if (isFloatingDiagnosticsEnabled) L.settings.dialog.hudOn else null, if (isFloatingDiagnosticsEnabled) QuotaGreen else null) else null,
+                if (ai.antigem.ui.donate.Donate.enabled) row(SettingsSection.DONATE, Icons.Outlined.FavoriteBorder, c.accentPink) else null
+            ),
+            listOfNotNull(
                 deviceTools.adb,
                 deviceTools.automation,
                 row(SettingsSection.NETWORK_INTERCEPTOR, Icons.Outlined.NetworkCheck, c.accentTeal),
@@ -1429,26 +1443,17 @@ private fun MainSettingsMenu(
                 else row(SettingsSection.TERMUX_SUPPORT, Icons.Outlined.Cable, c.accentIndigo),
                 // Utilities only shows once it has something in it (its old items are rows of their own now)
                 if (utilityRows(onNavigate).isNotEmpty()) row(SettingsSection.UTILITIES, Icons.Outlined.Handyman, c.accentTeal) else null
-            ),
-            listOfNotNull(
-                // backups are of the phone's own Linux environment, so only with it installed and not in server mode
-                if (isLocalToolsInstalled && !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode)
-                    row(SettingsSection.BACKUPS, Icons.Outlined.Backup, c.info) else null,
-                row(SettingsSection.DATA_PROTECTION, Icons.Outlined.Security, c.success)
-            ),
-            listOfNotNull(
-                row(SettingsSection.UPDATES, Icons.Outlined.SystemUpdateAlt, c.info),
-                row(SettingsSection.TROUBLESHOOT, Icons.Outlined.HealthAndSafety, c.warning),
-                row(SettingsSection.ABOUT, Icons.Outlined.Info, c.accentAlt, "v${BuildConfig.VERSION_NAME}"),
-                // unlocked in About (the version, 7 taps); Diagnostics & Performance is in it
-                if (ai.antigem.data.debug.DeveloperOptions.enabled) row(SettingsSection.DEVELOPER, Icons.Outlined.DeveloperMode, c.accentIndigo,
-                    if (isFloatingDiagnosticsEnabled) L.settings.dialog.hudOn else null, if (isFloatingDiagnosticsEnabled) QuotaGreen else null) else null
-            ),
-            // only once the donate link is public (always in debug builds)
-            listOfNotNull(
-                if (ai.antigem.ui.donate.Donate.enabled) row(SettingsSection.DONATE, Icons.Outlined.FavoriteBorder, c.accentPink) else null
             )
-        )
+        ),
+        groupTitles = listOf(
+            L.settings.dialog.groupEveryday,
+            L.settings.dialog.groupChatsAi,
+            L.settings.dialog.groupPhoneFiles,
+            L.settings.dialog.groupSafetyBackups,
+            L.settings.dialog.groupAbout,
+            L.settings.dialog.groupAdvanced
+        ),
+        collapsedGroups = setOf(5)
     )
 }
 
