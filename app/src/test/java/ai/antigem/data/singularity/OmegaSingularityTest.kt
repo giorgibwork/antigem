@@ -891,4 +891,12 @@ class OmegaSingularityTest {
         val clamped = OmegaSingularityContract.buildVScreenCompleteCommand(paths, "j1", -2, "s")
         assertTrue(clamped.contains("--items-count 0"))
     }
+
+    @Test fun instantCaptureIsXOnlyShortSettle() {
+        assertTrue(OmegaSingularityContract.INSTANT_CAPTURE_MS < OmegaSingularityContract.MIN_DWELL_MS)
+        assertTrue(OmegaSingularityContract.isInstantCapturePackage("com.twitter.android"))
+        assertFalse(OmegaSingularityContract.isInstantCapturePackage("com.reddit.frontpage"))
+        assertFalse(OmegaSingularityContract.isInstantCapturePackage("com.android.chrome"))
+        assertFalse(OmegaSingularityContract.isInstantCapturePackage(null))
+    }
 }

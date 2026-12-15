@@ -123,9 +123,14 @@ data class ViewportTextNode(
  */
 object OmegaSingularityContract {
     const val MIN_DWELL_MS = 4_000L
+    /** X answers instantly: capture after a short settle instead of the 4s dwell (user choice 2026-12-15). */
+    const val INSTANT_CAPTURE_MS = 350L
     const val MAX_DWELL_MS = 45_000L
     const val AUTO_SCOUT_DWELL_MS = 6_000L
     const val MAX_MIND_MODEL_CHARS = 1_400
+
+    /** Packages whose visible posts are captured instantly (short settle, no dwell wait): X for now. */
+    fun isInstantCapturePackage(pkg: String?): Boolean = pkg == "com.twitter.android"
 
     val ALLOWLIST_PACKAGES: Set<String> = setOf(
         "com.twitter.android",

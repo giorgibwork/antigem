@@ -55,12 +55,18 @@ object OmegaScrollObserver {
         val now = System.currentTimeMillis()
         if (burstStartMs == 0L || now - lastEventMs > BURST_RESET_MS) burstStartMs = now
         lastEventMs = now
+        // X captures instantly (350ms settle, user's choice); every other app keeps the 4s dwell proof.
+        val instant = OmegaSingularityContract.isInstantCapturePackage(pkg)
+        val waitMs = if (instant) OmegaSingularityContract.INSTANT_CAPTURE_MS else OmegaSingularityContract.MIN_DWELL_MS
         pendingJob?.cancel()
         pendingJob = scope.launch {
-            delay(OmegaSingularityContract.MIN_DWELL_MS)
-            val dwellRaw = (lastEventMs - burstStartMs).coerceAtLeast(OmegaSingularityContract.MIN_DWELL_MS)
-            val dwellMs = OmegaSingularityContract.clampDwellMs(dwellRaw)
-                ?: OmegaSingularityContract.MIN_DWELL_MS
+            delay(waitMs)
+            val dwellRaw = (lastEventMs - burstStartMs).coerceAtLeast(waitMs)
+            val dwellMs = if (instant) {
+                dwellRaw.coerceAtMost(OmegaSingularityContract.MAX_DWELL_MS)
+            } else {
+                OmegaSingularityContract.clampDwellMs(dwellRaw) ?: OmegaSingularityContract.MIN_DWELL_MS
+            }
             capture(service, pkg, dwellMs)
         }
     }
