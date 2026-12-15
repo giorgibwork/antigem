@@ -147,6 +147,8 @@ fun OmegaSingularityHub(
     var arsenalInput by remember { mutableStateOf("") }
     var ghostPackage by remember { mutableStateOf("com.twitter.android") }
     var ghostGoal by remember { mutableStateOf("") }
+    var omInput by remember { mutableStateOf("") }
+    var vibeInput by remember { mutableStateOf("") }
 
     suspend fun reloadAll() {
         val loaded = withContext(Dispatchers.IO) {
@@ -230,6 +232,25 @@ fun OmegaSingularityHub(
             )
             Spacer(modifier = Modifier.width(8.dp))
             SingPill(text = "100x Max", color = SingCyan)
+            Spacer(modifier = Modifier.width(6.dp))
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50.dp))
+                    .background(SingSurface1)
+                    .border(1.dp, SingAmber, RoundedCornerShape(50.dp))
+                    .clickable(enabled = !busy) {
+                        runKernel("omega-quota-guard", OmegaSingularityContract.buildQuotaGuardCommand(paths(), 5.0))
+                    }
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = ">=5% Shield",
+                    color = SingAmber,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
             Spacer(modifier = Modifier.weight(1f))
             Box(
                 modifier = Modifier
@@ -394,6 +415,77 @@ fun OmegaSingularityHub(
                         )
                     }
 
+                    SingCard(title = "Observational Memory (3-Date + FTS5)") {
+                        SingTextField(
+                            value = omInput,
+                            onValueChange = { omInput = it },
+                            placeholder = "Search raw logs / add 3-date observation…"
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SingOutlineButton(
+                                text = "3-Date Sync",
+                                color = SingCyan,
+                                enabled = !busy,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    runKernel("omega-om-sync", OmegaSingularityContract.buildOmSyncCommand(paths()))
+                                }
+                            )
+                            SingOutlineButton(
+                                text = "Reflect Conflicts",
+                                color = SingAmber,
+                                enabled = !busy,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    runKernel(
+                                        "omega-om-reflect",
+                                        OmegaSingularityContract.buildOmReflectCommand(paths(), true)
+                                    )
+                                }
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SingOutlineButton(
+                                text = "Query FS",
+                                color = SingCyan,
+                                enabled = !busy && omInput.isNotBlank(),
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    runKernel(
+                                        "omega-om-query",
+                                        OmegaSingularityContract.buildOmQueryCommand(paths(), omInput.trim())
+                                    )
+                                }
+                            )
+                            SingOutlineButton(
+                                text = "Observe",
+                                color = SingEmerald,
+                                enabled = !busy && omInput.isNotBlank(),
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    runKernel(
+                                        "omega-om-observe",
+                                        OmegaSingularityContract.buildOmObserveCommand(paths(), omInput.trim())
+                                    )
+                                }
+                            )
+                        }
+                        val omFile = File(paths().sharedRoot, "om/OBSERVATIONS.md")
+                        if (omFile.canRead()) {
+                            val omTail = runCatching {
+                                omFile.readLines().takeLast(8).joinToString("\n")
+                            }.getOrDefault("")
+                            if (omTail.isNotBlank()) {
+                                Text(
+                                    text = omTail,
+                                    color = SingTextSecondary,
+                                    fontSize = 12.sp,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                            }
+                        }
+                    }
+
                     SingCard(title = "Auto-Scout verdicts") {
                         if (data.scoutCards.isEmpty()) {
                             SingEmptyText("No scout cards yet — repos spotted while scrolling land here after a scout.")
@@ -515,6 +607,39 @@ fun OmegaSingularityHub(
                                 }
                             }
                         }
+                    }
+
+                    SingCard(title = "Vibe-to-Spec & Frustration Shield") {
+                        Text(
+                            text = "Drop a messy idea or voice vibe and get a Goal-OS command plus BuildPlan. The 5% quota floor guard protects Neon: below 5% remaining it forces the free pool.",
+                            color = SingTextSecondary,
+                            fontSize = 13.sp
+                        )
+                        SingTextField(
+                            value = vibeInput,
+                            onValueChange = { vibeInput = it },
+                            placeholder = "Drop messy idea or voice vibe -> Goal-OS + BuildPlan…"
+                        )
+                        SingPrimaryButton(
+                            text = "Vibe -> BuildPlan",
+                            enabled = !busy && vibeInput.isNotBlank()
+                        ) {
+                            runKernel(
+                                "omega-vibe-translate",
+                                OmegaSingularityContract.buildVibeTranslateCommand(paths(), vibeInput.trim())
+                            )
+                        }
+                        SingOutlineButton(
+                            text = "5% Quota Check",
+                            color = SingAmber,
+                            enabled = !busy,
+                            onClick = {
+                                runKernel(
+                                    "omega-quota-guard-check",
+                                    OmegaSingularityContract.buildQuotaGuardCommand(paths(), 5.0)
+                                )
+                            }
+                        )
                     }
 
                     SingCard(title = "Weapon Input") {
@@ -1073,6 +1198,31 @@ fun OmegaSingularityHub(
                 }
 
                 SingularityTab.EVOLVE -> {
+                    SingCard(title = "Artifact Sandbox & Step-Replay Diff") {
+                        Text(
+                            text = "Every agent run executes in isolated \$TMPDIR sub-sandboxes, so artifacts never pollute the real tree. Step-replay re-runs a recorded trajectory and diffs it bit-exact against the original.",
+                            color = SingTextSecondary,
+                            fontSize = 13.sp
+                        )
+                        SingOutlineButton(
+                            text = "Sandbox Status",
+                            color = SingCyan,
+                            enabled = !busy,
+                            onClick = {
+                                runKernel(
+                                    "omega-sandbox-status",
+                                    OmegaSingularityContract.buildSandboxStatusCommand(paths())
+                                )
+                            }
+                        )
+                        SingPrimaryButton(text = "Verify Sandbox & Replay", enabled = !busy) {
+                            runKernel(
+                                "omega-sandbox-selftest",
+                                OmegaSingularityContract.buildSandboxSelftestCommand(paths())
+                            )
+                        }
+                    }
+
                     SingCard(title = "Sleep-Mode R&D (Self-Evolve)") {
                         SingToggleRow(
                             label = "Sleep mode",

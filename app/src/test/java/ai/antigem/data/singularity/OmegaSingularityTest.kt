@@ -935,4 +935,177 @@ class OmegaSingularityTest {
         val offline = OmegaSingularityContract.buildSingularityConnectCommand(paths, offline = true)
         assertTrue(offline.endsWith(" connect --offline"))
     }
+
+    // ---------------------------------------------------------------- Observational Memory (Build #1)
+
+    @Test fun omSyncCommandRunsSyncSubcommand() = withPaths { paths ->
+        val cmd = OmegaSingularityContract.buildOmSyncCommand(paths)
+        assertTrue(cmd.startsWith(OmegaBridge.envPrefix(paths)))
+        assertTrue(cmd.contains(OmegaIntake.shellQuote(File(paths.exocortexDir, "observational_memory.py").absolutePath)))
+        assertTrue(cmd.endsWith(" sync"))
+        assertTrue(cmd.contains("OMEGA_SHARED_ROOT="))
+    }
+
+    @Test fun omReflectCommandForceDefaultAndExplicitUnforced() = withPaths { paths ->
+        val forced = OmegaSingularityContract.buildOmReflectCommand(paths, force = true)
+        assertTrue(forced.contains("observational_memory.py"))
+        assertTrue(forced.endsWith(" reflect --force"))
+        val defaulted = OmegaSingularityContract.buildOmReflectCommand(paths)
+        assertTrue(defaulted.endsWith(" reflect --force"))
+        val unforced = OmegaSingularityContract.buildOmReflectCommand(paths, force = false)
+        assertTrue(unforced.endsWith(" reflect"))
+        assertFalse(unforced.contains("--force"))
+    }
+
+    @Test fun omQueryCommandQuotesQueryAndBlocksShellInjection() = withPaths { paths ->
+        val evil = "x'; rm -rf /; echo 'pwned"
+        val cmd = OmegaSingularityContract.buildOmQueryCommand(paths, evil)
+        assertTrue(cmd.contains(" query --q " + OmegaIntake.shellQuote(evil)))
+        assertTrue(cmd.contains("'\\''"))
+        assertFalse(cmd.contains(" --q x'"))
+        val plain = OmegaSingularityContract.buildOmQueryCommand(paths, "tomato prices July")
+        assertTrue(plain.contains(" query --q 'tomato prices July'"))
+    }
+
+    @Test fun omObserveCommandQuotesTextAndBlocksShellInjection() = withPaths { paths ->
+        val evil = "note $(rm -rf /) `whoami` it's done"
+        val cmd = OmegaSingularityContract.buildOmObserveCommand(paths, evil)
+        assertTrue(cmd.startsWith(OmegaBridge.envPrefix(paths)))
+        assertTrue(cmd.contains(" observe --text " + OmegaIntake.shellQuote(evil)))
+        assertTrue(cmd.contains("'\\''"))
+        assertFalse(cmd.contains(" --text note $(rm -rf /)"))
+    }
+
+    // ------------------------------------------------ DeerFlow 2.0 Artifact Sandbox & Trajectory Diff (Build #2)
+
+    @Test fun sandboxStatusCommandRunsStatusSubcommand() = withPaths { paths ->
+        val cmd = OmegaSingularityContract.buildSandboxStatusCommand(paths)
+        assertTrue(cmd.startsWith(OmegaBridge.envPrefix(paths)))
+        assertTrue(cmd.contains(OmegaIntake.shellQuote(File(paths.exocortexDir, "artifact_sandbox.py").absolutePath)))
+        assertTrue(cmd.endsWith(" status"))
+    }
+
+    @Test fun sandboxSelftestCommandRunsSelftestSubcommand() = withPaths { paths ->
+        val cmd = OmegaSingularityContract.buildSandboxSelftestCommand(paths)
+        assertTrue(cmd.contains(OmegaIntake.shellQuote(File(paths.exocortexDir, "artifact_sandbox.py").absolutePath)))
+        assertTrue(cmd.endsWith(" selftest"))
+        assertFalse(cmd.contains(" status"))
+    }
+
+    @Test fun sandboxReplayCommandQuotesRunIdAndClampsStartStep() = withPaths { paths ->
+        val cmd = OmegaSingularityContract.buildSandboxReplayCommand(paths, "run-42", 3)
+        assertTrue(cmd.contains(" replay 'run-42' --start-step 3"))
+        val defaulted = OmegaSingularityContract.buildSandboxReplayCommand(paths, "run-42")
+        assertTrue(defaulted.endsWith(" replay 'run-42' --start-step 1"))
+        val clamped = OmegaSingularityContract.buildSandboxReplayCommand(paths, "run-42", 0)
+        assertTrue(clamped.endsWith(" replay 'run-42' --start-step 1"))
+        val negative = OmegaSingularityContract.buildSandboxReplayCommand(paths, "run-42", -9)
+        assertTrue(negative.endsWith(" --start-step 1"))
+        val evil = OmegaSingularityContract.buildSandboxReplayCommand(paths, "r'; rm -rf /; echo 'x", 2)
+        assertTrue(evil.contains(OmegaIntake.shellQuote("r'; rm -rf /; echo 'x")))
+        assertTrue(evil.contains("'\\''"))
+    }
+
+    // ------------------------------------ Vibe-to-Spec, Frustration Shield & Quota Floor Guard (Build #3)
+
+    @Test fun vibeTranslateCommandQuotesMessyText() = withPaths { paths ->
+        val cmd = OmegaSingularityContract.buildVibeTranslateCommand(paths, "make it, don't break it: $(nope)")
+        assertTrue(cmd.startsWith(OmegaBridge.envPrefix(paths)))
+        assertTrue(cmd.contains(OmegaIntake.shellQuote(File(paths.exocortexDir, "vibe_shield.py").absolutePath)))
+        assertTrue(cmd.contains(" translate --text " + OmegaIntake.shellQuote("make it, don't break it: $(nope)")))
+        assertTrue(cmd.contains("'\\''"))
+        val plain = OmegaSingularityContract.buildVibeTranslateCommand(paths, "build a scraper for shops")
+        assertTrue(plain.contains(" translate --text 'build a scraper for shops'"))
+    }
+
+    @Test fun vibeDetectCommandQuotesText() = withPaths { paths ->
+        val cmd = OmegaSingularityContract.buildVibeDetectCommand(paths, "ugh i'm stuck again, don't give up")
+        assertTrue(cmd.contains(" detect --text " + OmegaIntake.shellQuote("ugh i'm stuck again, don't give up")))
+        assertTrue(cmd.contains("'\\''"))
+        val plain = OmegaSingularityContract.buildVibeDetectCommand(paths, "all good here today")
+        assertTrue(plain.contains(" detect --text 'all good here today'"))
+    }
+
+    @Test fun quotaGuardCommandFormatsFloorAndClampsRange() = withPaths { paths ->
+        val def = OmegaSingularityContract.buildQuotaGuardCommand(paths)
+        assertTrue(def.contains(OmegaIntake.shellQuote(File(paths.exocortexDir, "vibe_shield.py").absolutePath)))
+        assertTrue(def.endsWith(" quota --floor 5.0"))
+        val explicit = OmegaSingularityContract.buildQuotaGuardCommand(paths, 5.0)
+        assertTrue(explicit.endsWith(" quota --floor 5.0"))
+        val low = OmegaSingularityContract.buildQuotaGuardCommand(paths, 0.2)
+        assertTrue(low.endsWith(" quota --floor 1.0"))
+        val high = OmegaSingularityContract.buildQuotaGuardCommand(paths, 99.0)
+        assertTrue(high.endsWith(" quota --floor 50.0"))
+        val fractional = OmegaSingularityContract.buildQuotaGuardCommand(paths, 7.5)
+        assertTrue(fractional.endsWith(" quota --floor 7.5"))
+    }
+
+    @Test fun parseQuotaGuardJsonForceFreePoolAtFourPointTwoPct() {
+        val status = OmegaSingularityContract.parseQuotaGuardJson(
+            """{"action":"FORCE_FREE_POOL","min_remaining_pct":4.2,"floor_pct":5.0,"allow_sparing_neon":false}"""
+        )
+        assertEquals("FORCE_FREE_POOL", status.action)
+        assertEquals(4.2, status.minRemainingPct ?: -1.0, 0.001)
+        assertEquals(5.0, status.floorPct, 0.001)
+        assertFalse(status.allowSparingNeon)
+    }
+
+    @Test fun parseQuotaGuardJsonAllowNeonAtTwentyFivePct() {
+        val status = OmegaSingularityContract.parseQuotaGuardJson(
+            """{"action":"ALLOW_NEON","min_remaining_pct":25.0,"floor_pct":5.0,"allow_sparing_neon":true}"""
+        )
+        assertEquals("ALLOW_NEON", status.action)
+        assertEquals(25.0, status.minRemainingPct ?: -1.0, 0.001)
+        assertEquals(5.0, status.floorPct, 0.001)
+        assertTrue(status.allowSparingNeon)
+    }
+
+    @Test fun parseQuotaGuardJsonMalformedAndEmptyFallBackToSafeDefault() {
+        for (input in listOf("", "   ", "not json", "{bad", "[]", "{}", "null", "42")) {
+            val status = OmegaSingularityContract.parseQuotaGuardJson(input)
+            assertEquals("action for '$input'", "ALLOW_NEON", status.action)
+            assertNull("minRemainingPct for '$input'", status.minRemainingPct)
+            assertEquals("floorPct for '$input'", 5.0, status.floorPct, 0.001)
+            assertTrue("allowSparingNeon for '$input'", status.allowSparingNeon)
+        }
+        assertEquals(QuotaGuardStatus(), OmegaSingularityContract.parseQuotaGuardJson("garbage{{{"))
+    }
+
+    @Test fun parseQuotaGuardJsonCamelCaseWrapperAndForceDerivedLock() {
+        val wrapped = OmegaSingularityContract.parseQuotaGuardJson(
+            """{"result":{"action":"ALLOW_NEON","minRemainingPct":12.5,"floorPct":5.0,"allowSparingNeon":true}}"""
+        )
+        assertEquals("ALLOW_NEON", wrapped.action)
+        assertEquals(12.5, wrapped.minRemainingPct ?: -1.0, 0.001)
+        assertEquals(5.0, wrapped.floorPct, 0.001)
+        assertTrue(wrapped.allowSparingNeon)
+        val derived = OmegaSingularityContract.parseQuotaGuardJson(
+            """{"action":"force_free_pool","min_remaining_pct":3.0}"""
+        )
+        assertEquals("FORCE_FREE_POOL", derived.action)
+        assertFalse(derived.allowSparingNeon)
+        assertEquals(5.0, derived.floorPct, 0.001)
+    }
+
+    @Test fun everyNewBuilderStartsWithBridgeEnvPrefix() = withPaths { paths ->
+        val env = OmegaBridge.envPrefix(paths)
+        val commands = listOf(
+            OmegaSingularityContract.buildOmSyncCommand(paths),
+            OmegaSingularityContract.buildOmReflectCommand(paths, true),
+            OmegaSingularityContract.buildOmReflectCommand(paths, false),
+            OmegaSingularityContract.buildOmQueryCommand(paths, "q"),
+            OmegaSingularityContract.buildOmObserveCommand(paths, "t"),
+            OmegaSingularityContract.buildSandboxStatusCommand(paths),
+            OmegaSingularityContract.buildSandboxSelftestCommand(paths),
+            OmegaSingularityContract.buildSandboxReplayCommand(paths, "r1", 1),
+            OmegaSingularityContract.buildVibeTranslateCommand(paths, "vibe"),
+            OmegaSingularityContract.buildVibeDetectCommand(paths, "text"),
+            OmegaSingularityContract.buildQuotaGuardCommand(paths, 5.0)
+        )
+        commands.forEach { cmd ->
+            assertTrue("missing env prefix: $cmd", cmd.startsWith(env))
+            assertTrue("missing shared root: $cmd", cmd.contains("OMEGA_SHARED_ROOT="))
+            assertTrue("missing python3: $cmd", cmd.contains(" python3 "))
+        }
+    }
 }

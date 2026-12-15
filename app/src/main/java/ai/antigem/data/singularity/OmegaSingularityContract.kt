@@ -100,6 +100,19 @@ data class ArsenalRun(
 )
 
 /**
+ * Hard 5% quota floor verdict from vibe_shield.py: below the floor the
+ * guard forces the free pool (FORCE_FREE_POOL) and sparing Neon is off;
+ * at/above it, sparing Neon is ALLOW_NEON. Defaults are the safe ALLOW path
+ * used when the kernel output is missing or malformed.
+ */
+data class QuotaGuardStatus(
+    val action: String = "ALLOW_NEON",
+    val minRemainingPct: Double? = null,
+    val floorPct: Double = 5.0,
+    val allowSparingNeon: Boolean = true
+)
+
+/**
  * One visible text node in screen coordinates (see
  * [OmegaSingularityContract.filterViewportLines]). Pure JVM on purpose: the
  * Android side only supplies text + bounds, the math stays unit-testable.
@@ -831,5 +844,92 @@ object OmegaSingularityContract {
     fun buildSingularityConnectCommand(paths: OmegaBridgePaths, offline: Boolean = false): String {
         val base = py(paths, "singularity_hub.py", "connect")
         return if (offline) "$base --offline" else base
+    }
+
+    // ------------------------------------------------------------------ Observational Memory (Build #1)
+
+    fun buildOmSyncCommand(paths: OmegaBridgePaths): String =
+        py(paths, "observational_memory.py", "sync")
+
+    fun buildOmReflectCommand(paths: OmegaBridgePaths, force: Boolean = true): String =
+        py(paths, "observational_memory.py", if (force) "reflect --force" else "reflect")
+
+    fun buildOmQueryCommand(paths: OmegaBridgePaths, query: String): String =
+        py(paths, "observational_memory.py", "query --q ${OmegaIntake.shellQuote(query)}")
+
+    fun buildOmObserveCommand(paths: OmegaBridgePaths, text: String): String =
+        py(paths, "observational_memory.py", "observe --text ${OmegaIntake.shellQuote(text)}")
+
+    // ------------------------------------------------- DeerFlow 2.0 Artifact Sandbox & Trajectory Diff (Build #2)
+
+    fun buildSandboxStatusCommand(paths: OmegaBridgePaths): String =
+        py(paths, "artifact_sandbox.py", "status")
+
+    fun buildSandboxSelftestCommand(paths: OmegaBridgePaths): String =
+        py(paths, "artifact_sandbox.py", "selftest")
+
+    fun buildSandboxReplayCommand(paths: OmegaBridgePaths, runId: String, startStep: Int = 1): String =
+        py(
+            paths, "artifact_sandbox.py",
+            "replay ${OmegaIntake.shellQuote(runId)} --start-step ${startStep.coerceAtLeast(1)}"
+        )
+
+    // -------------------------------------- Vibe-to-Spec Translator, Frustration Shield & Quota Floor Guard (Build #3)
+
+    fun buildVibeTranslateCommand(paths: OmegaBridgePaths, vibeText: String): String =
+        py(paths, "vibe_shield.py", "translate --text ${OmegaIntake.shellQuote(vibeText)}")
+
+    fun buildVibeDetectCommand(paths: OmegaBridgePaths, text: String): String =
+        py(paths, "vibe_shield.py", "detect --text ${OmegaIntake.shellQuote(text)}")
+
+    fun buildQuotaGuardCommand(paths: OmegaBridgePaths, floorPct: Double = 5.0): String =
+        py(
+            paths, "vibe_shield.py",
+            String.format(Locale.US, "quota --floor %.1f", floorPct.coerceIn(1.0, 50.0))
+        )
+
+    /**
+     * Lenient parser for vibe_shield.py quota output, e.g.
+     * {"action":"FORCE_FREE_POOL","min_remaining_pct":4.2,"floor_pct":5.0,
+     *  "allow_sparing_neon":false} or the ALLOW_NEON equivalent. CamelCase
+     * aliases are accepted; a "result" wrapper is unwrapped. Malformed or
+     * empty input falls back to the safe default [QuotaGuardStatus], never
+     * throws.
+     */
+    fun parseQuotaGuardJson(rawJson: String): QuotaGuardStatus {
+        val trimmed = rawJson.trim()
+        if (trimmed.isEmpty()) return QuotaGuardStatus()
+        val root = try {
+            Json.parseToJsonElement(trimmed) as? JsonObject
+        } catch (e: Exception) {
+            null
+        } ?: return QuotaGuardStatus()
+        val src = if (root["action"] == null && root["result"] is JsonObject) {
+            root["result"] as JsonObject
+        } else {
+            root
+        }
+        val action = (src.stringField("action") ?: src.stringField("verdict")
+            ?: src.stringField("decision") ?: "ALLOW_NEON")
+            .trim().uppercase(Locale.US).takeIf { it.isNotEmpty() } ?: "ALLOW_NEON"
+        val minRemainingPct = src.numberField("min_remaining_pct")
+            ?: src.numberField("minRemainingPct")
+            ?: src.numberField("min_remaining")
+            ?: src.numberField("minRemaining")
+            ?: src.numberField("remaining_pct")
+            ?: src.numberField("remainingPct")
+        val floorPct = src.numberField("floor_pct")
+            ?: src.numberField("floorPct")
+            ?: src.numberField("floor")
+            ?: 5.0
+        val allowSparingNeon = src.boolField("allow_sparing_neon")
+            ?: src.boolField("allowSparingNeon")
+            ?: (action != "FORCE_FREE_POOL" && action != "FORCE_FREE")
+        return QuotaGuardStatus(
+            action = action,
+            minRemainingPct = minRemainingPct,
+            floorPct = floorPct,
+            allowSparingNeon = allowSparingNeon
+        )
     }
 }
