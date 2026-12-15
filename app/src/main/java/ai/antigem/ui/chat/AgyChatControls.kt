@@ -1,6 +1,21 @@
 package ai.antigem.ui.chat
 
 import android.content.Context
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateColorAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -418,7 +433,9 @@ private suspend fun loadPersistentState(context: Context): PersistentState {
     }
 }
 
-/** OMEGA Persistent Mode ∞ dialog: live status, deadline presets, goal and 1-tap controls. */
+/** OMEGA Persistent Mode ∞ sheet: animated orb ring, live ticking progress, pass dots, steer controls.
+ *  OpenAI-style bottom sheet: slides up, drag to dismiss, everything animates from the live state file. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun OmegaPersistentDialog(
     state: PersistentState,
@@ -434,173 +451,304 @@ private fun OmegaPersistentDialog(
     var goalText by remember { mutableStateOf("") }
     var steerText by remember { mutableStateOf("") }
     var selectedMinutes by remember { mutableStateOf(240) }
-    val running = OmegaPersistentContract.isRunning(state)
-    val nowSec = System.currentTimeMillis() / 1000.0
-    AlertDialog(
+    val active = state.active || state.mode != "IDLE"
+    val paused = state.mode == "PAUSED"
+    // Live clock: the old sheet froze the timer at open time; tick every second while a mission is on.
+    var nowSec by remember { mutableStateOf(System.currentTimeMillis() / 1000.0) }
+    LaunchedEffect(active) {
+        if (active) {
+            while (true) {
+                nowSec = System.currentTimeMillis() / 1000.0
+                delay(1000)
+            }
+        }
+    }
+    val elapsedSec = if (state.startedTs > 0.0) (nowSec - state.startedTs).coerceAtLeast(0.0) else 0.0
+    val budgetSec = state.budgetMinutes.coerceAtLeast(1) * 60.0
+    val fraction = (elapsedSec / budgetSec).toFloat().coerceIn(0f, 1f)
+    val overSec = (elapsedSec - budgetSec).toInt()
+    val accent = when (state.mode) {
+        "ACTIVE" -> Color(0xFF22D3EE)
+        "SLEEPING" -> Color(0xFF818CF8)
+        "PAUSED" -> Color(0xFFF59E0B)
+        "ESCALATED" -> Color(0xFFF43F5E)
+        else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
+    }
+    val animFraction by animateFloatAsState(fraction, tween(700), label = "progress")
+    val transition = rememberInfiniteTransition(label = "orb")
+    val sweep by transition.animateFloat(
+        initialValue = 0f, targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Restart),
+        label = "sweep"
+    )
+    val pulse by transition.animateFloat(
+        initialValue = 0.55f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1200), RepeatMode.Reverse),
+        label = "pulse"
+    )
+    val spinning = state.mode == "ACTIVE"
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
+        sheetState = ai.antigem.ui.components.rememberSheetStateFullUnderTalkBack(),
         containerColor = MaterialTheme.colorScheme.surface,
-        title = { Text("OMEGA Persistent Mode ∞", fontWeight = FontWeight.Bold) },
-        text = {
-            Column(
-                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text("Status: ${state.mode}", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                if (state.mode != "IDLE") {
-                    Text(
-                        text = "${OmegaPersistentContract.formatElapsedVsBudget(state, nowSec)} · Pass ${state.passNum}/${state.maxPasses}",
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
-                    )
-                    if (state.goal.isNotBlank()) {
-                        Text(state.goal, fontSize = 13.sp)
-                    }
-                    if (state.lastError.isNotBlank()) {
-                        Text(
-                            text = state.lastError,
-                            fontSize = 12.sp,
-                            color = Color(0xFFF43F5E)
+        tonalElevation = 0.dp,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+    ) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // Header: animated orb ring (progress arc + rotating sweep) beside title and status pill.
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        val stroke = 5.dp.toPx()
+                        val arcSize = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke)
+                        val topLeft = androidx.compose.ui.geometry.Offset(stroke / 2, stroke / 2)
+                        drawArc(
+                            color = accent.copy(alpha = 0.18f), startAngle = -90f, sweepAngle = 360f,
+                            useCenter = false, topLeft = topLeft, size = arcSize,
+                            style = Stroke(width = stroke, cap = StrokeCap.Round)
                         )
-                    }
-                } else {
-                    Text(
-                        text = "No persistent mission running. Pick a deadline and a goal to start a 1h–24h ∞ loop.",
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
-                    )
-                }
-                if (state.lastSupervisorAction.isNotBlank() || state.treeNodes > 0) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        val badge = OmegaPersistentContract.supervisorBadgeText(state)
-                        if (badge.isNotBlank()) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50.dp))
-                                    .background(Color(0xFF22D3EE).copy(alpha = 0.18f))
-                                    .padding(horizontal = 10.dp, vertical = 5.dp)
-                            ) {
-                                Text(
-                                    text = badge,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF22D3EE)
-                                )
-                            }
-                        }
-                        val tree = OmegaPersistentContract.treeSummaryText(state)
-                        if (tree.isNotBlank()) {
-                            Text(
-                                text = tree,
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
+                        drawArc(
+                            color = accent, startAngle = -90f, sweepAngle = 360f * animFraction,
+                            useCenter = false, topLeft = topLeft, size = arcSize,
+                            style = Stroke(width = stroke, cap = StrokeCap.Round)
+                        )
+                        if (spinning) {
+                            drawArc(
+                                color = accent.copy(alpha = 0.55f * pulse), startAngle = sweep - 70f, sweepAngle = 70f,
+                                useCenter = false, topLeft = topLeft, size = arcSize,
+                                style = Stroke(width = stroke, cap = StrokeCap.Round)
                             )
                         }
                     }
-                    if (state.lastDiagnosis.isNotBlank()) {
+                    Text(
+                        text = "∞", fontSize = 26.sp, fontWeight = FontWeight.Bold,
+                        color = accent.copy(alpha = if (active) 0.65f + 0.35f * pulse else 0.6f)
+                    )
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Persistent Mode", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(
+                            Modifier.size(8.dp).clip(RoundedCornerShape(50.dp))
+                                .background(accent.copy(alpha = if (active) pulse else 0.6f))
+                        )
                         Text(
-                            text = state.lastDiagnosis,
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
+                            text = when (state.mode) {
+                                "ACTIVE" -> "Running"
+                                "SLEEPING" -> "Sleeping — will wake itself"
+                                "PAUSED" -> "Paused"
+                                "ESCALATED" -> "Escalated — needs a look"
+                                else -> "Off"
+                            },
+                            fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = accent
+                        )
+                    }
+                    if (active) {
+                        Text(
+                            text = "${OmegaPersistentContract.formatElapsedVsBudget(state, nowSec)}" +
+                                if (overSec > 0) "  ·  +${overSec / 60}:${(overSec % 60).toString().padStart(2, '0')} over" else "",
+                            fontSize = 13.sp,
+                            color = if (overSec > 0) Color(0xFFF59E0B) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                         )
                     }
                 }
-                if (running) {
-                    OutlinedTextField(
-                        value = steerText,
-                        onValueChange = { steerText = it },
-                        label = { Text("Steer mid-run (wakes sleep)…") },
-                        modifier = Modifier.fillMaxWidth(),
-                        maxLines = 3
-                    )
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            onClick = {
-                                onSteer(steerText.trim())
-                                steerText = ""
-                            },
-                            enabled = steerText.isNotBlank(),
-                            modifier = Modifier.weight(1f)
-                        ) { Text("Steer Now") }
-                        OutlinedButton(
-                            onClick = {
-                                onFollowUp(steerText.trim())
-                                steerText = ""
-                            },
-                            enabled = steerText.isNotBlank(),
-                            modifier = Modifier.weight(1f)
-                        ) { Text("Queue Next") }
+            }
+
+            // Pass dots: filled up to the current pass, current dot breathes while running.
+            if (active && state.maxPasses > 0) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (i in 1..state.maxPasses) {
+                        val done = i < state.passNum
+                        val current = i == state.passNum
+                        Box(
+                            Modifier.size(9.dp)
+                                .graphicsLayer {
+                                    val s = if (current && spinning) 0.8f + 0.35f * pulse else 1f
+                                    scaleX = s; scaleY = s
+                                }
+                                .clip(RoundedCornerShape(50.dp))
+                                .background(if (done || current) accent else accent.copy(alpha = 0.18f))
+                        )
                     }
-                    if (state.pendingSteers > 0 || state.pendingFollowups > 0) {
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = "Pass ${state.passNum.coerceAtLeast(1)}/${state.maxPasses}",
+                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                    )
+                }
+            }
+
+            if (active && state.goal.isNotBlank()) {
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        .background(accent.copy(alpha = 0.10f)).padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(Modifier.width(3.dp).height(36.dp).clip(RoundedCornerShape(50.dp)).background(accent))
+                    Text(state.goal, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                }
+            }
+
+            // Circuit breaker / last error: calm card, gently pulsing only while ESCALATED.
+            if (active && state.lastError.isNotBlank()) {
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFFF43F5E).copy(alpha = if (state.mode == "ESCALATED") 0.10f + 0.06f * pulse else 0.12f))
+                        .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(Icons.Outlined.WarningAmber, null, tint = Color(0xFFF43F5E), modifier = Modifier.size(20.dp))
+                    Text(state.lastError, fontSize = 13.sp, color = Color(0xFFF43F5E), modifier = Modifier.weight(1f))
+                }
+            }
+
+            if (state.lastSupervisorAction.isNotBlank() || state.treeNodes > 0) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val badge = OmegaPersistentContract.supervisorBadgeText(state)
+                    if (badge.isNotBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50.dp))
+                                .background(Color(0xFF22D3EE).copy(alpha = 0.18f))
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = badge,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF22D3EE)
+                            )
+                        }
+                    }
+                    val tree = OmegaPersistentContract.treeSummaryText(state)
+                    if (tree.isNotBlank()) {
                         Text(
-                            text = "Pending steers: ${state.pendingSteers} · Follow-ups: ${state.pendingFollowups}",
+                            text = tree,
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
                         )
                     }
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        if (state.mode == "PAUSED") {
-                            Button(onClick = onResume, modifier = Modifier.weight(1f)) { Text("Resume") }
-                        } else {
-                            Button(onClick = onPause, modifier = Modifier.weight(1f)) { Text("Pause") }
-                        }
-                        OutlinedButton(onClick = onStop, modifier = Modifier.weight(1f)) { Text("Stop") }
-                    }
-                    OutlinedButton(onClick = onOpenMissions, modifier = Modifier.fillMaxWidth()) { Text("Open Missions") }
-                } else {
-                    Text("Deadline", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OmegaPersistentContract.DURATION_PRESETS_MIN.forEach { minutes ->
-                            val selected = minutes == selectedMinutes
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50.dp))
-                                    .background(if (selected) Color(0xFF22D3EE).copy(alpha = 0.18f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-                                    .clickable { selectedMinutes = minutes }
-                                    .padding(horizontal = 14.dp, vertical = 7.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = OmegaPersistentContract.formatDurationShort(minutes),
-                                    fontSize = 13.sp,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (selected) Color(0xFF22D3EE) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
-                                )
-                            }
-                        }
-                    }
-                    OutlinedTextField(
-                        value = goalText,
-                        onValueChange = { goalText = it },
-                        label = { Text("Goal") },
-                        modifier = Modifier.fillMaxWidth(),
-                        maxLines = 4
+                }
+                if (state.lastDiagnosis.isNotBlank()) {
+                    Text(
+                        text = state.lastDiagnosis,
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    Button(
-                        onClick = { onStart(goalText.trim(), selectedMinutes) },
-                        enabled = goalText.isNotBlank(),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Start ∞")
-                    }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text(L.common.close) }
+
+            if (active) {
+                OutlinedTextField(
+                    value = steerText,
+                    onValueChange = { steerText = it },
+                    label = { Text("Steer mid-run (wakes sleep)…") },
+                    modifier = Modifier.fillMaxWidth(),
+                    maxLines = 3
+                )
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = {
+                            onSteer(steerText.trim())
+                            steerText = ""
+                        },
+                        enabled = steerText.isNotBlank(),
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Steer Now") }
+                    OutlinedButton(
+                        onClick = {
+                            onFollowUp(steerText.trim())
+                            steerText = ""
+                        },
+                        enabled = steerText.isNotBlank(),
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Queue Next") }
+                }
+                if (state.pendingSteers > 0 || state.pendingFollowups > 0) {
+                    Text(
+                        text = "Pending steers: ${state.pendingSteers} · Follow-ups: ${state.pendingFollowups}",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
+                    )
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (paused) {
+                        Button(onClick = onResume, modifier = Modifier.weight(1f)) { Text("Resume") }
+                    } else {
+                        Button(onClick = onPause, modifier = Modifier.weight(1f)) { Text("Pause") }
+                    }
+                    OutlinedButton(onClick = onStop, modifier = Modifier.weight(1f)) { Text("Stop") }
+                }
+                OutlinedButton(onClick = onOpenMissions, modifier = Modifier.fillMaxWidth()) { Text("Open Missions") }
+            } else {
+                Text(
+                    text = "No persistent mission running. Pick a deadline and a goal to start a 1h–24h ∞ loop.",
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
+                )
+                Text("Deadline", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OmegaPersistentContract.DURATION_PRESETS_MIN.forEach { minutes ->
+                        val selected = minutes == selectedMinutes
+                        val chipColor by animateColorAsState(
+                            if (selected) Color(0xFF22D3EE) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
+                            label = "chip"
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50.dp))
+                                .background(if (selected) Color(0xFF22D3EE).copy(alpha = 0.18f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                                .clickable { selectedMinutes = minutes }
+                                .padding(horizontal = 14.dp, vertical = 7.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = OmegaPersistentContract.formatDurationShort(minutes),
+                                fontSize = 13.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                color = chipColor
+                            )
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = goalText,
+                    onValueChange = { goalText = it },
+                    label = { Text("Goal") },
+                    placeholder = { Text("What should keep running until it's done?") },
+                    modifier = Modifier.fillMaxWidth(),
+                    maxLines = 4
+                )
+                Button(
+                    onClick = { onStart(goalText.trim(), selectedMinutes) },
+                    enabled = goalText.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Start ∞")
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onDismiss) { Text(L.common.close) }
+            }
+            Spacer(Modifier.height(10.dp))
         }
-    )
+    }
 }
 
 /** Signal-style meter: [filled] of [total] bars (decoration: the option's title names the level). */
