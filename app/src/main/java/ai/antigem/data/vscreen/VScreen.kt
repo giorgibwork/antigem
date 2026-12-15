@@ -168,6 +168,19 @@ object VScreen {
         prefs.edit().putInt("idle_minutes", minutes).apply()
     }
 
+    /** Dev-only escape hatch: let the AI open the test app (ai.antidev) itself on the virtual screen so it can be
+     *  watched/driven there without touching the user's main screen. OFF by default; the release app (ai.antigem)
+     *  is never allowed, so the self-drive loop guard stays intact there. */
+    fun allowOwnOnVirtual(context: Context): Boolean {
+        init(context)
+        return prefs.getBoolean("allow_own_on_virtual", false)
+    }
+
+    fun setAllowOwnOnVirtual(context: Context, on: Boolean) {
+        init(context)
+        prefs.edit().putBoolean("allow_own_on_virtual", on).apply()
+    }
+
     /** The display size for [size]: the phone's pixels and density times the factor, so apps lay out the same in dp. */
     fun pixelsFor(context: Context, size: Size): Triple<Int, Int, Int> {
         val metrics = DisplayMetrics()
@@ -517,7 +530,10 @@ object VScreen {
         return moveTask(task.taskId, id)
     }
 
-    /** Apps of AntiGem itself never go onto the virtual screen. */
+    /** Pure gate for the dev-only self-view switch: only ai.antidev, only when the pref is on. */
+    fun ownAllowedOnVirtual(pkg: String?, prefOn: Boolean): Boolean = prefOn && pkg == "ai.antidev"
+
+    /** Apps of AntiGem itself never go onto the virtual screen (unless the dev-only switch above allows ai.antidev). */
     fun isOwnPackage(pkg: String?): Boolean = pkg != null && (pkg.startsWith("ai.antigem") || pkg.startsWith("ai.antidev") ||
         (::appContext.isInitialized && pkg.startsWith(appContext.packageName)))
 }

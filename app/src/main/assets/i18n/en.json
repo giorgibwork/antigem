@@ -10764,6 +10764,8 @@
     "vscreen.settingsCard.runningOn": "Running on display {display}: {width} × {height}",
     "vscreen.settingsCard.offUntilUsed": "Off. It starts when the AI uses a phone tool, or when you open it.",
     "vscreen.settingsCard.openVirtualScreen": "Open virtual screen",
+    "vscreen.settingsCard.allowSelfTitle": "Allow AntiGem Dev on virtual screen (test app only)",
+    "vscreen.settingsCard.allowSelfHint": "Off by default. When on, the AI can open the Dev test app itself on the hidden screen to watch and tap through it without touching your main screen. The normal AntiGem app is never allowed.",
     "vscreen.watchLink.watch": "Watch",
     "settings.adbConnect.shizukuAppOff": "Shizuku app is turned off",
     "settings.adbConnect.shizukuAppOffHint": "It's frozen or disabled. Turn it back on, then start Shizuku.",

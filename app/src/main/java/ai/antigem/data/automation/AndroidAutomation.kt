@@ -468,7 +468,7 @@ object AndroidAutomation {
                     "virtual" -> false
                     else -> return error("Give to: virtual or main.")
                 }
-                if (!toMain && VScreen.isOwnPackage(pkg)) return error("AntiGem itself can't go onto the virtual screen.")
+                if (!toMain && VScreen.isOwnPackage(pkg) && !VScreen.ownAllowedOnVirtual(pkg, VScreen.allowOwnOnVirtual(context))) return error("AntiGem itself can't go onto the virtual screen.")
                 val s = VScreen.ensureRunning(context).getOrElse { return error(it.message ?: "The virtual screen couldn't start.") }
                 VScreen.markUsed()
                 val target = if (toMain) Display.DEFAULT_DISPLAY else s.displayId
@@ -489,7 +489,7 @@ object AndroidAutomation {
      * screen it is moved over first, so nothing flashes up in front of the user.
      */
     private suspend fun launchVirtual(svc: AutomationAccessibilityService, t: Target, intent: Intent, pkg: String?): JSONObject {
-        if (VScreen.isOwnPackage(pkg)) return error("AntiGem itself can't be opened on the virtual screen.")
+        if (VScreen.isOwnPackage(pkg) && !VScreen.ownAllowedOnVirtual(pkg, VScreen.allowOwnOnVirtual(svc))) return error("AntiGem itself can't be opened on the virtual screen.")
         val note = if (pkg != null && VScreen.pullOver(pkg)) " It was open on the user's screen and is now on the virtual screen." else ""
         val code = VScreen.launch(intent)
         if (code < 0) return error("Android refused to start it on the virtual screen (result $code).")

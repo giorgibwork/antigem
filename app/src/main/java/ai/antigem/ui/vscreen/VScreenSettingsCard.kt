@@ -32,7 +32,9 @@ import ai.antigem.i18n.L
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.settings.Amber
 import ai.antigem.ui.settings.Hint
+import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.StepCard
+import ai.antigem.ui.settings.search.SearchableSetting
 
 /** Settings → Android Automation → 4. Virtual screen (Android 11+; docs/vscreen/04-preview-ui.md). */
 @OptIn(ExperimentalLayoutApi::class)
@@ -40,6 +42,7 @@ import ai.antigem.ui.settings.StepCard
 fun VScreenSettingsCard(cardBg: Color, cardBorder: BorderStroke, accessReady: Boolean) {
     val context = LocalContext.current
     var enabled by remember { mutableStateOf(VScreen.isEnabled(context)) }
+    var allowSelf by remember { mutableStateOf(VScreen.allowOwnOnVirtual(context)) }
     var size by remember { mutableStateOf(VScreen.size(context)) }
     var idle by remember { mutableIntStateOf(VScreen.idleMinutes(context)) }
     val state by VScreen.state.collectAsState()
@@ -57,6 +60,22 @@ fun VScreenSettingsCard(cardBg: Color, cardBorder: BorderStroke, accessReady: Bo
             )
         }
         if (!accessReady) Text(L.vscreen.settingsCard.needsShellAccess, fontSize = 12.sp, color = Amber)
+        // Dev test app only: let the AI watch/drive AntiGem Dev itself on the hidden screen (main screen untouched).
+        if (context.packageName == "ai.antidev") {
+            SearchableSetting(SettingsSection.ANDROID_AUTOMATION, L.vscreen.settingsCard.allowSelfTitle, hint = L.vscreen.settingsCard.allowSelfHint, keywords = "dev test watch self virtual screen hidden") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(L.vscreen.settingsCard.allowSelfTitle, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                        Text(L.vscreen.settingsCard.allowSelfHint, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(
+                        checked = allowSelf,
+                        onCheckedChange = { on -> VScreen.setAllowOwnOnVirtual(context, on); allowSelf = on }
+                    )
+                }
+            }
+        }
         if (!enabled) return@StepCard
 
         Text(L.vscreen.settingsCard.size, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
