@@ -554,6 +554,10 @@ class OmegaIntakeTest {
         assertTrue(cmd.contains("--remote-debugging-port=19333"))
         assertTrue(cmd.contains("--disable-blink-features=AutomationControlled"))
         assertTrue(cmd.contains("--user-data-dir='/data/user/0/ai.antidev/files/home/.agent-browser-profile'"))
+        assertTrue(cmd.contains("DEBIAN_FRONTEND=noninteractive"))
+        assertTrue(cmd.contains("termux-keyring"))
+        assertFalse(cmd.contains("pkg update"))
+        assertFalse(cmd.contains("pkg install"))
     }
 
     // (h) OmegaApexPack
@@ -573,10 +577,26 @@ class OmegaIntakeTest {
         )
         assertTrue(cmd.contains("chromium"))
         assertTrue(cmd.contains("ripgrep"))
-        assertTrue(cmd.contains("scrapling"))
+        assertTrue(cmd.contains("omega_py314_antidev.tar.gz"))
         assertTrue(cmd.contains("opencode"))
         assertTrue(cmd.contains("omega_shared"))
         assertTrue(cmd.contains("[APEX_PACK_DONE]"))
+        assertTrue(cmd.contains("set -e; export DEBIAN_FRONTEND=noninteractive TMPDIR=\"\$HOME\"; mkdir -p \"\$HOME/.local/bin\""))
+        assertTrue(cmd.contains("echo 'deb https://packages-cf.termux.dev/apt/termux-main stable main' > \"\$PREFIX/etc/apt/sources.list\""))
+        assertTrue(cmd.contains("apt-get update -o Acquire::AllowInsecureRepositories=true"))
+        assertTrue(cmd.contains("apt-get install -y --allow-unauthenticated -o Dpkg::Options::=--force-confold termux-keyring"))
+        assertTrue(cmd.contains("apt-get install -y -o Dpkg::Options::=--force-confold x11-repo && apt-get update && apt-get install -y -o Dpkg::Options::=--force-confold chromium nodejs-lts curl"))
+        assertTrue(cmd.contains("apt-get install -y -o Dpkg::Options::=--force-confold ripgrep fd jq gh ffmpeg python"))
+        assertTrue(cmd.contains("tar -xzf"))
+        assertTrue(cmd.contains("'w3lib<2.5'"))
+        assertTrue(cmd.contains("if [ -x \"\$HOME/.opencode/bin/opencode\" ]; then ln -sf \"\$HOME/.opencode/bin/opencode\" \"\$HOME/.local/bin/opencode\""))
+        assertTrue(cmd.contains("Settings -> Agents -> OpenCode"))
+        assertFalse(cmd.contains("pkg update"))
+        assertFalse(cmd.contains("pkg install"))
+        assertFalse(cmd.contains("--upgrade pip"))
+        assertFalse(cmd.contains("duckdb"))
+        assertFalse(cmd.contains("npm install -g opencode-ai"))
+        assertFalse(cmd.contains("opencode-ai"))
     }
 
     @Test fun apexPackSinglePackCliWeaponsOnlyIncludesRipgrepJqAndOmitsChromiumScrapling() {
@@ -587,6 +607,12 @@ class OmegaIntakeTest {
         )
         assertTrue(cmd.contains("ripgrep"))
         assertTrue(cmd.contains("jq"))
+        assertTrue(cmd.contains("DEBIAN_FRONTEND=noninteractive"))
+        assertTrue(cmd.contains("packages-cf.termux.dev/apt/termux-main"))
+        assertTrue(cmd.contains("termux-keyring"))
+        assertTrue(cmd.contains("apt-get install -y -o Dpkg::Options::=--force-confold ripgrep fd jq gh ffmpeg python"))
+        assertFalse(cmd.contains("pkg update"))
+        assertFalse(cmd.contains("x11-repo"))
         assertFalse(cmd.contains("chromium"))
         assertFalse(cmd.contains("scrapling"))
         assertFalse(cmd.contains("omega_shared"))
@@ -619,6 +645,82 @@ class OmegaIntakeTest {
             root.deleteRecursively()
             vault.deleteRecursively()
         }
+    }
+
+    @Test fun apexPackResearchPythonUsesPrebuiltTarballFastExtractAndPurePythonFallback() {
+        val cmd = OmegaApexPack.buildInstallCommand(
+            setOf(ApexPackId.RESEARCH_PYTHON),
+            "/data/home",
+            "/sdcard/Documents/OmegaVault"
+        )
+        assertTrue(cmd.contains("omega_py314_antidev.tar.gz"))
+        assertTrue(
+            cmd.contains(
+                "if [ -f '/sdcard/Documents/OmegaVault/omega_shared/omega_py314_antidev.tar.gz' ]; then tar -xzf " +
+                    "'/sdcard/Documents/OmegaVault/omega_shared/omega_py314_antidev.tar.gz' " +
+                    "-C \"\$PREFIX/lib/python3.14/site-packages/\""
+            )
+        )
+        assertTrue(cmd.contains("else python3 -m pip install trafilatura pypdf yt-dlp cssselect 'w3lib<2.5'; fi"))
+        assertFalse(cmd.contains("pkg update"))
+        assertFalse(cmd.contains("--upgrade pip"))
+        assertFalse(cmd.contains("duckdb"))
+        assertFalse(cmd.contains("frostwork"))
+        assertFalse(cmd.contains("w3lib>=2.5"))
+    }
+
+    @Test fun apexPackCliWeaponsAloneIncludesMirrorKeyringSelfHeal() {
+        val cmd = OmegaApexPack.buildInstallCommand(
+            setOf(ApexPackId.CLI_WEAPONS),
+            "/data/home",
+            "/sdcard/Documents/OmegaVault"
+        )
+        assertTrue(cmd.contains("echo 'deb https://packages-cf.termux.dev/apt/termux-main stable main' > \"\$PREFIX/etc/apt/sources.list\""))
+        assertTrue(cmd.contains("apt-get update -o Acquire::AllowInsecureRepositories=true"))
+        assertTrue(cmd.contains("apt-get install -y --allow-unauthenticated -o Dpkg::Options::=--force-confold termux-keyring && apt-get update"))
+        assertTrue(cmd.contains("DEBIAN_FRONTEND=noninteractive"))
+        assertFalse(cmd.contains("x11-repo"))
+        assertFalse(cmd.contains("chromium"))
+
+        val both = OmegaApexPack.buildInstallCommand(
+            setOf(ApexPackId.CLI_WEAPONS, ApexPackId.CHROMIUM_EGO),
+            "/data/home",
+            "/sdcard/Documents/OmegaVault"
+        )
+        assertEquals(1, both.split("termux-keyring").size - 1)
+        assertTrue(both.contains("x11-repo && apt-get update && apt-get install -y -o Dpkg::Options::=--force-confold chromium"))
+    }
+
+    @Test fun apexPackProbeDetectsPython314ScraplingAndNativeOpencode() {
+        val root = Files.createTempDirectory("apex-probe-py314-root").toFile()
+        val vault = Files.createTempDirectory("apex-probe-py314-vault").toFile()
+        try {
+            val home = File(root, "home")
+            home.mkdirs()
+            File(root, "usr/lib/python3.14/site-packages/scrapling").mkdirs()
+            val opencodeBin = File(home, ".opencode/bin/opencode")
+            opencodeBin.parentFile.mkdirs()
+            opencodeBin.writeText("")
+
+            val probe = OmegaApexPack.probeInstalled(home, vault)
+            assertTrue(probe[ApexPackId.RESEARCH_PYTHON] == true)
+            assertTrue(probe[ApexPackId.FREE_CODER] == true)
+        } finally {
+            root.deleteRecursively()
+            vault.deleteRecursively()
+        }
+    }
+
+    @Test fun openMissionsActionsDistinctAcrossWidgetPersistentAndNotifyWorker() {
+        val actions = listOf(
+            ai.antigem.ui.homescreen.OmegaCaptureWidget.ACTION_OMEGA_QUEUE,
+            OmegaPersistentService.ACTION_OPEN_MISSIONS,
+            OmegaQueueNotifyWorker.ACTION_OPEN_MISSIONS,
+        )
+        assertTrue(actions.all { it.isNotBlank() })
+        assertEquals(3, actions.toSet().size)
+        assertEquals("ai.antigem.action.OMEGA_PERSISTENT_OPEN", OmegaPersistentService.ACTION_OPEN_MISSIONS)
+        assertEquals("ai.antigem.action.OMEGA_NOTIFY_OPEN", OmegaQueueNotifyWorker.ACTION_OPEN_MISSIONS)
     }
 
     // (i) Phase 2: deadline math, deadline sync, Ego Agent Spaces
@@ -688,12 +790,19 @@ class OmegaIntakeTest {
 
     @Test fun egoBuildChromiumLaunchCommandIncludesAutoInstallGuard() {
         val cmd = EgoCdpProtocol.buildChromiumLaunchCommand("/data/user/0/ai.antidev/files/home", 19333)
-        assertTrue(cmd.contains("pkg install -y x11-repo"))
-        assertTrue(cmd.contains("pkg update -y"))
-        assertTrue(cmd.contains("pkg install -y chromium nodejs-lts curl"))
+        assertTrue(cmd.contains("export DEBIAN_FRONTEND=noninteractive"))
+        assertTrue(cmd.contains("echo 'deb https://packages-cf.termux.dev/apt/termux-main stable main' > \"\$PREFIX/etc/apt/sources.list\""))
+        assertTrue(cmd.contains("apt-get update -o Acquire::AllowInsecureRepositories=true"))
+        assertTrue(cmd.contains("apt-get install -y --allow-unauthenticated -o Dpkg::Options::=--force-confold termux-keyring"))
+        assertTrue(cmd.contains("apt-get install -y -o Dpkg::Options::=--force-confold x11-repo && apt-get update && apt-get install -y -o Dpkg::Options::=--force-confold chromium nodejs-lts curl"))
         assertTrue(cmd.contains("chromium"))
         assertTrue(cmd.contains("command -v chromium-browser"))
         assertTrue(cmd.contains("--remote-debugging-port=19333"))
+        assertFalse(cmd.contains("pkg update"))
+        assertFalse(cmd.contains("pkg install"))
+        assertFalse(cmd.contains("--upgrade pip"))
+        assertFalse(cmd.contains("duckdb"))
+        assertFalse(cmd.contains("npm install -g opencode-ai"))
     }
 
     @Test fun parseBoardDoesNotMarkDeliveredOrRejectedPastDeadlineAsOverdue() {

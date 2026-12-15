@@ -39,6 +39,7 @@ class OmegaQueueNotifyWorker(appContext: Context, params: WorkerParameters) : Co
         }
         ensureChannel()
         val openIntent = Intent(applicationContext, MainActivity::class.java).apply {
+            action = ACTION_OPEN_MISSIONS
             putExtra("omega_open_missions", true)
         }
         val open = PendingIntent.getActivity(
@@ -112,6 +113,8 @@ class OmegaQueueNotifyWorker(appContext: Context, params: WorkerParameters) : Co
     }
 
     companion object {
+        const val ACTION_OPEN_MISSIONS = "ai.antigem.action.OMEGA_NOTIFY_OPEN"
+
         fun schedule(context: Context) {
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                 WORK_NAME, ExistingPeriodicWorkPolicy.KEEP,

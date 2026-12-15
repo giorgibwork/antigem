@@ -73,16 +73,20 @@ fun OmegaApexPackCard(modifier: Modifier = Modifier) {
 
     fun refreshProbe() {
         scope.launch {
-            installed = withContext(Dispatchers.IO) {
+            val probe = withContext(Dispatchers.IO) {
                 OmegaApexPack.probeInstalled(File(OmegaIntake.homePath(context)))
             }
+            installed = probe
+            selected = selected.filter { packId -> probe[packId] != true }.toSet()
         }
     }
 
     LaunchedEffect(Unit) {
-        installed = withContext(Dispatchers.IO) {
+        val probe = withContext(Dispatchers.IO) {
             OmegaApexPack.probeInstalled(File(OmegaIntake.homePath(context)))
         }
+        installed = probe
+        selected = selected.filter { packId -> probe[packId] != true }.toSet()
     }
 
     Surface(
@@ -214,7 +218,11 @@ fun OmegaApexPackCard(modifier: Modifier = Modifier) {
                             if (result.ok) {
                                 isError = false
                                 message = "Installed"
-                                refreshProbe()
+                                val probe = withContext(Dispatchers.IO) {
+                                    OmegaApexPack.probeInstalled(File(OmegaIntake.homePath(context)))
+                                }
+                                installed = probe
+                                selected = selected.filter { packId -> probe[packId] != true }.toSet()
                             } else {
                                 isError = true
                                 message = result.detail
@@ -266,7 +274,7 @@ fun OmegaApexPackCard(modifier: Modifier = Modifier) {
 
             OmegaLiveActivityBox(
                 nameFilter = { it == "omega-apex-pack" },
-                maxLines = 6
+                maxLines = 10
             )
         }
     }

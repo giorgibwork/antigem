@@ -171,7 +171,9 @@ class MainActivity : ComponentActivity() {
         if (ai.antigem.ui.netcap.NetFloating.handleIntent(intent)) chatViewModel.requestViewMode("NETWORK")
         // the mission queue notification / OMEGA widget taps (also on a cold start, through the first page shown)
         if (intent?.getBooleanExtra("omega_open_missions", false) == true ||
-            intent?.action == ai.antigem.ui.homescreen.OmegaCaptureWidget.ACTION_OMEGA_QUEUE
+            intent?.action == ai.antigem.ui.homescreen.OmegaCaptureWidget.ACTION_OMEGA_QUEUE ||
+            intent?.action == ai.antigem.data.intake.OmegaPersistentService.ACTION_OPEN_MISSIONS ||
+            intent?.action == ai.antigem.data.intake.OmegaQueueNotifyWorker.ACTION_OPEN_MISSIONS
         ) {
             chatViewModel.requestViewMode("MISSIONS")
         }
@@ -1534,7 +1536,9 @@ class MainActivity : ComponentActivity() {
         if (ai.antigem.ui.netcap.NetFloating.handleIntent(intent)) chatViewModel.requestViewMode("NETWORK")
         // the mission queue notification / OMEGA widget taps
         if (intent?.getBooleanExtra("omega_open_missions", false) == true ||
-            intent?.action == ai.antigem.ui.homescreen.OmegaCaptureWidget.ACTION_OMEGA_QUEUE
+            intent?.action == ai.antigem.ui.homescreen.OmegaCaptureWidget.ACTION_OMEGA_QUEUE ||
+            intent?.action == ai.antigem.data.intake.OmegaPersistentService.ACTION_OPEN_MISSIONS ||
+            intent?.action == ai.antigem.data.intake.OmegaQueueNotifyWorker.ACTION_OPEN_MISSIONS
         ) {
             chatViewModel.requestViewMode("MISSIONS")
         }

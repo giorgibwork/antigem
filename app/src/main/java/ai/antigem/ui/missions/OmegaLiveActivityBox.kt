@@ -51,13 +51,13 @@ private val LiveTextSecondary = Color(0xFF9AA7B8)
 
 /**
  * Real-time watchdog card wired straight to RunManager.runs + RunManager.recentOutput().
- * Shows live elapsed seconds, the last 6 lines of actual terminal output (refreshing every 1s
+ * Shows live elapsed seconds, the last 10 lines of actual terminal output (refreshing every 1s
  * while RUNNING), and a 1-tap "Watch Live" button jumping straight to RunPanel.
  */
 @Composable
 fun OmegaLiveActivityBox(
     nameFilter: (String) -> Boolean = { it.startsWith("omega-") || it.startsWith("ego-") },
-    maxLines: Int = 6,
+    maxLines: Int = 10,
     modifier: Modifier = Modifier
 ) {
     val runs by RunManager.runs.collectAsState()
@@ -112,23 +112,24 @@ fun OmegaLiveActivityBox(
                         .background(accent)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = tracked.name,
-                    color = LiveTextPrimary,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Text(
-                    text = statusLabel,
-                    color = accent,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    fontFamily = FontFamily.Monospace
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = tracked.name,
+                        color = LiveTextPrimary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = statusLabel,
+                        color = accent,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
                 Spacer(modifier = Modifier.width(8.dp))
                 Box(
                     modifier = Modifier

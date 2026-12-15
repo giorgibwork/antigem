@@ -228,7 +228,7 @@ object EgoCdpProtocol {
             "--user-data-dir=" + shellQuote(profileDir) + " " +
             "--window-size=" + DEFAULT_VIEWPORT_WIDTH + "," + DEFAULT_VIEWPORT_HEIGHT
         val probes = (1..50).joinToString(" ")
-        return "if ! command -v chromium-browser >/dev/null 2>&1 && ! command -v chromium >/dev/null 2>&1; then pkg update -y && pkg install -y x11-repo && pkg install -y chromium nodejs-lts curl; fi; " +
+        return "if ! command -v chromium-browser >/dev/null 2>&1 && ! command -v chromium >/dev/null 2>&1; then export DEBIAN_FRONTEND=noninteractive; echo 'deb https://packages-cf.termux.dev/apt/termux-main stable main' > \"\$PREFIX/etc/apt/sources.list\"; apt-get update -o Acquire::AllowInsecureRepositories=true && apt-get install -y --allow-unauthenticated -o Dpkg::Options::=--force-confold termux-keyring && apt-get update && apt-get install -y -o Dpkg::Options::=--force-confold x11-repo && apt-get update && apt-get install -y -o Dpkg::Options::=--force-confold chromium nodejs-lts curl; fi; " +
             "(command -v chromium-browser >/dev/null 2>&1 && chromium-browser " + args +
             " about:blank || chromium " + args + " about:blank) >/dev/null 2>&1 &\n" +
             "for i in " + probes + "; do curl -fs http://127.0.0.1:" + port +
