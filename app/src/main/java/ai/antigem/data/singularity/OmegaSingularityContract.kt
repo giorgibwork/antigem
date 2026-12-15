@@ -129,11 +129,14 @@ object OmegaSingularityContract {
     const val AUTO_SCOUT_DWELL_MS = 6_000L
     const val MAX_MIND_MODEL_CHARS = 1_400
 
-    /** Packages whose visible posts are captured instantly (short settle, no dwell wait): X for now. */
-    fun isInstantCapturePackage(pkg: String?): Boolean = pkg == "com.twitter.android"
+    /** Packages whose visible posts are captured instantly (short settle, no dwell wait): X + TikTok. */
+    fun isInstantCapturePackage(pkg: String?): Boolean =
+        pkg in setOf("com.twitter.android", "com.zhiliaoapp.musically", "com.ss.android.ugc.trill")
 
     val ALLOWLIST_PACKAGES: Set<String> = setOf(
         "com.twitter.android",
+        "com.zhiliaoapp.musically",
+        "com.ss.android.ugc.trill",
         "com.reddit.frontpage",
         "com.android.chrome",
         "com.brave.browser",
@@ -166,25 +169,30 @@ object OmegaSingularityContract {
 
     private val REPO_MARKERS = listOf("github.com/", "arxiv.org/", "huggingface.co/")
     private val MONEY_MARKERS = listOf(
-        "[hiring]", "[task]", "looking for", "budget", "paying", "need a scraper", "freelance", "$"
+        "[hiring]", "[task]", "forhire", "for hire", "looking for a developer",
+        "looking for someone", "budget", "paying $", "paying promptly", "need a scraper",
+        "need someone to build", "hiring a ", "freelance"
     )
     private val AI_MARKERS = listOf(
         "agent", "llm", "mcp", "chromium", "scrapling", "android", "accessibility",
-        "apify", "harness", "prompt", "benchmark"
+        "apify", "harness", "prompt", "benchmark", "deerflow", "openclaw", "mastra", "ocr", "ffmpeg"
     )
 
-    // Whole-node chrome labels (nav tabs, icon captions): a node whose entire
-    // text is one of these is never post content. Exact match only, so a real
-    // sentence containing the word survives.
+    // Whole-node chrome labels (nav tabs, icon captions, X/TikTok UI boilerplate):
+    // a node whose entire text is one of these is never post content.
     private val VIEWPORT_CHROME_LABELS = setOf(
         "like", "reply", "share", "home", "search", "back", "more", "comment", "comments",
         "repost", "retweet", "send", "follow", "following", "profile", "notifications",
         "notification", "messages", "message", "explore", "bookmarks", "bookmark", "menu",
-        "close", "cancel", "settings", "create", "inbox", "shorts", "you", "subscriptions"
+        "close", "cancel", "settings", "create", "inbox", "shorts", "you", "subscriptions",
+        "post options", "explain this post with grok", "explain this", "impressions",
+        "verified", "verified business", "relevant", "view quotes", "show original",
+        "post your reply", "show more", "video", "play", "unmute", "mute", "image",
+        "quote", "for you", "community", "friends", "live", "order now"
     )
-    private val TIMESTAMP_LABEL = Regex("""^\d{1,3}\s*(s|sec|secs|m|min|mins|h|hr|hrs|d|w)$""")
-    private val CLOCK_LABEL = Regex("""^\d{1,2}:\d{2}\s*([ap]m)?$""")
-    private val NUMERIC_LABEL = Regex("""^\d[\d,.\s]*$""")
+    private val TIMESTAMP_LABEL = Regex("""^·?\s*\d{1,3}\s*(s|sec|secs|m|min|mins|h|hr|hrs|d|w)$""")
+    private val CLOCK_LABEL = Regex("""^\d{1,2}:\d{2}\s*([ap]m)?(\s*[•·].*views)?$""")
+    private val NUMERIC_LABEL = Regex("""^\d[\d,.\s]*([kmb])?(\s+(views|impressions|likes|reposts))?$""", RegexOption.IGNORE_CASE)
     private const val MAX_VIEWPORT_LINES = 20
 
     // Mirrors SECRET_HEADERS in the kernel's netcap_ripper.py exactly.
@@ -818,4 +826,10 @@ object OmegaSingularityContract {
 
     fun buildArsenalCrystalCommand(paths: OmegaBridgePaths): String =
         py(paths, "omega_arsenal.py", "crystal --action status")
+
+    /** Full closed-loop OS sync: purify & distill Mind Mirror -> Scout repos/tools -> scan Deal-Sniper -> verify 4/4 Apex Arsenal. */
+    fun buildSingularityConnectCommand(paths: OmegaBridgePaths, offline: Boolean = false): String {
+        val base = py(paths, "singularity_hub.py", "connect")
+        return if (offline) "$base --offline" else base
+    }
 }

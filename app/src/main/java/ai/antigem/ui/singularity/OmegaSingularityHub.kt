@@ -229,8 +229,27 @@ fun OmegaSingularityHub(
                 fontWeight = FontWeight.Bold
             )
             Spacer(modifier = Modifier.width(8.dp))
-            SingPill(text = "Waves 1-3", color = SingCyan)
+            SingPill(text = "100x Max", color = SingCyan)
             Spacer(modifier = Modifier.weight(1f))
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50.dp))
+                    .background(SingSurface1)
+                    .border(1.dp, SingEmerald, RoundedCornerShape(50.dp))
+                    .clickable(enabled = !busy) {
+                        runKernel("connect-all", OmegaSingularityContract.buildSingularityConnectCommand(paths))
+                    }
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Connect All",
+                    color = SingEmerald,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Spacer(modifier = Modifier.width(6.dp))
             if (busy) {
                 CircularProgressIndicator(
                     modifier = Modifier.size(20.dp),

@@ -37,12 +37,15 @@ class OmegaSingularityTest {
         assertEquals(6_000L, OmegaSingularityContract.AUTO_SCOUT_DWELL_MS)
         assertEquals(1_400, OmegaSingularityContract.MAX_MIND_MODEL_CHARS)
         assertTrue("com.twitter.android" in OmegaSingularityContract.ALLOWLIST_PACKAGES)
-        assertEquals(7, OmegaSingularityContract.ALLOWLIST_PACKAGES.size)
+        assertTrue("com.zhiliaoapp.musically" in OmegaSingularityContract.ALLOWLIST_PACKAGES)
+        assertTrue("com.ss.android.ugc.trill" in OmegaSingularityContract.ALLOWLIST_PACKAGES)
+        assertEquals(9, OmegaSingularityContract.ALLOWLIST_PACKAGES.size)
     }
 
-    @Test fun allowlistAllowsXChromeRedditAndYoutube() {
+    @Test fun allowlistAllowsXChromeRedditYoutubeAndTikTok() {
         for (pkg in listOf(
-            "com.twitter.android", "com.android.chrome", "com.reddit.frontpage",
+            "com.twitter.android", "com.zhiliaoapp.musically", "com.ss.android.ugc.trill",
+            "com.android.chrome", "com.reddit.frontpage",
             "com.google.android.youtube", "com.brave.browser", "org.mozilla.firefox", "com.linkedin.android"
         )) {
             assertTrue("$pkg should be allowed", OmegaSingularityContract.isScrollPackageAllowed(pkg))
@@ -895,8 +898,41 @@ class OmegaSingularityTest {
     @Test fun instantCaptureIsXOnlyShortSettle() {
         assertTrue(OmegaSingularityContract.INSTANT_CAPTURE_MS < OmegaSingularityContract.MIN_DWELL_MS)
         assertTrue(OmegaSingularityContract.isInstantCapturePackage("com.twitter.android"))
+        assertTrue(OmegaSingularityContract.isInstantCapturePackage("com.zhiliaoapp.musically"))
+        assertTrue(OmegaSingularityContract.isInstantCapturePackage("com.ss.android.ugc.trill"))
         assertFalse(OmegaSingularityContract.isInstantCapturePackage("com.reddit.frontpage"))
         assertFalse(OmegaSingularityContract.isInstantCapturePackage("com.android.chrome"))
         assertFalse(OmegaSingularityContract.isInstantCapturePackage(null))
+    }
+
+    @Test fun viewportStripsXAndTikTokUiChromeAndCompactCounters() {
+        val nodes = listOf(
+            ViewportTextNode("Post options", 400, 440),
+            ViewportTextNode("Explain this post with Grok", 450, 490),
+            ViewportTextNode("Impressions", 500, 530),
+            ViewportTextNode("179K", 540, 570),
+            ViewportTextNode("Verified Business", 580, 610),
+            ViewportTextNode("For You", 620, 650),
+            ViewportTextNode("ByteDance DeerFlow 2.0 SuperAgent Harness", 900, 980)
+        )
+        val filtered = OmegaSingularityContract.filterViewportLines(nodes, 2400)
+        assertEquals("ByteDance DeerFlow 2.0 SuperAgent Harness", filtered)
+    }
+
+    @Test fun apiPricingAdDoesNotMisclassifyAsMoneyBuyer() {
+        val verdict = OmegaSingularityContract.classifyLocally(
+            "HappyWan Reference to Video API from $0.0269 a second at 480p with llm benchmark",
+            "scroll", 5_000L
+        )
+        assertTrue(verdict.keep)
+        assertEquals("AI_TECH", verdict.category)
+    }
+
+    @Test fun singularityConnectCommandOnlineAndOffline() = withPaths { paths ->
+        val online = OmegaSingularityContract.buildSingularityConnectCommand(paths)
+        assertTrue(online.contains("singularity_hub.py"))
+        assertTrue(online.endsWith(" connect"))
+        val offline = OmegaSingularityContract.buildSingularityConnectCommand(paths, offline = true)
+        assertTrue(offline.endsWith(" connect --offline"))
     }
 }
