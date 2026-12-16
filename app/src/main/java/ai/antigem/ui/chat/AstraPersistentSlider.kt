@@ -63,7 +63,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
+import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.data.intake.OmegaPersistentContract
@@ -92,6 +100,22 @@ internal data class AstraStar(
 )
 
 /** Pure deterministic starfield + slider stop math (unit-tested on JVM). */
+/** Shared reactive arming state across Antigravity, OpenCode, and ChatViewModel.sendNow. */
+internal object OmegaPersistentArmState {
+    val armedMinutes = MutableStateFlow<Int?>(null)
+    val SLIDER_STOPS: List<Int> = listOf(0, 60, 240, 720, 1440)
+
+    fun set(minutes: Int?) {
+        armedMinutes.value = minutes?.takeIf { it > 0 }
+    }
+
+    fun consume(): Int? {
+        val current = armedMinutes.value
+        armedMinutes.value = null
+        return current
+    }
+}
+
 internal object AstraStarfield {
     const val DEFAULT_COUNT = 44
 
@@ -185,15 +209,17 @@ fun AstraPersistentSliderCard(
     onSelectMinutes: (Int) -> Unit,
     active: Boolean,
     mode: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onStop: () -> Unit = {}
 ) {
-    val presets = OmegaPersistentContract.DURATION_PRESETS_MIN
+    val presets = OmegaPersistentArmState.SLIDER_STOPS
     val haptic = LocalHapticFeedback.current
     val context = LocalContext.current
     val reducedMotion = remember(context) { isReducedMotionEnabled(context) }
     val stars = remember { AstraStarfield.generate() }
 
-    val targetFraction = if (active) 1f else AstraStarfield.fractionForPreset(selectedMinutes, presets)
+    val effectiveMinutes = if (active) selectedMinutes.coerceAtLeast(60) else selectedMinutes
+    val targetFraction = AstraStarfield.fractionForPreset(effectiveMinutes, presets)
     var dragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(targetFraction) }
     val displayFraction by animateFloatAsState(
@@ -201,7 +227,8 @@ fun AstraPersistentSliderCard(
         animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
         label = "astraSliderThumb"
     )
-    val isPersistentMax = displayFraction >= 0.85f || active
+    val isOn = selectedMinutes > 0 || active
+    val isPersistentMax = displayFraction >= 0.75f || active
 
     var timeSec by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(reducedMotion) {
@@ -222,14 +249,15 @@ fun AstraPersistentSliderCard(
     val titleText = when {
         active && mode == "SLEEPING" -> "Persistent · Resting"
         active && mode == "PAUSED" -> "Persistent · Paused"
-        isPersistentMax -> "Persistent"
+        active -> "Persistent"
+        selectedMinutes <= 0 -> "Persistent · Off"
+        selectedMinutes >= 1440 -> "Persistent"
         else -> "Persistent · ${OmegaPersistentContract.formatDurationShort(selectedMinutes)}"
     }
     val subtitleText = when {
-        active && mode == "SLEEPING" -> "Waiting between checks (0 tokens)"
-        active -> "Autonomous ∞ loop active"
-        isPersistentMax -> "Consumes usage limits faster"
-        else -> "Slide to ∞ for full 24h autonomous mode"
+        active -> "Slide left or tap ↺ to turn off"
+        selectedMinutes <= 0 -> "Slide right to enable autonomous mode"
+        else -> "Consumes usage limits faster"
     }
 
     Surface(
@@ -263,9 +291,12 @@ fun AstraPersistentSliderCard(
             ) {
                 IconButton(
                     onClick = {
-                        if (!active) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onSelectMinutes(presets.first())
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        if (active || selectedMinutes > 0) {
+                            onSelectMinutes(0)
+                            if (active) onStop()
+                        } else {
+                            onSelectMinutes(60)
                         }
                     },
                     modifier = Modifier.size(30.dp)
@@ -296,9 +327,12 @@ fun AstraPersistentSliderCard(
 
                 IconButton(
                     onClick = {
-                        if (!active) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onSelectMinutes(presets.last())
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        if (active) {
+                            onSelectMinutes(0)
+                            onStop()
+                        } else {
+                            onSelectMinutes(if (selectedMinutes >= 1440) 0 else 1440)
                         }
                     },
                     modifier = Modifier.size(30.dp)
@@ -333,7 +367,6 @@ fun AstraPersistentSliderCard(
                     .height(40.dp)
                     .onSizeChanged { trackWidthPx = it.width.toFloat().coerceAtLeast(1f) }
                     .pointerInput(active, presets) {
-                        if (active) return@pointerInput
                         detectTapGestures { offset ->
                             val usable = (trackWidthPx - thumbSizePx).coerceAtLeast(1f)
                             val frac = ((offset.x - thumbSizePx / 2f) / usable).coerceIn(0f, 1f)
@@ -341,11 +374,11 @@ fun AstraPersistentSliderCard(
                             if (picked != selectedMinutes) {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onSelectMinutes(picked)
+                                if (active && picked == 0) onStop()
                             }
                         }
                     }
                     .pointerInput(active, presets) {
-                        if (active) return@pointerInput
                         var lastSnapped = selectedMinutes
                         detectHorizontalDragGestures(
                             onDragStart = { offset ->
@@ -363,6 +396,7 @@ fun AstraPersistentSliderCard(
                                     lastSnapped = candidate
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onSelectMinutes(candidate)
+                                    if (active && candidate == 0) onStop()
                                 }
                             },
                             onDragEnd = { dragging = false },
@@ -584,6 +618,62 @@ fun AstraCosmicHairline(
                         startX = cx - w * 0.35f,
                         endX = cx + w * 0.35f
                     )
+                )
+            }
+        }
+    }
+}
+
+
+/**
+ * Pure Codex / GPT-6.3 Astra floating popover: rises smoothly above the ∞ chip with ONLY the
+ * 120Hz cosmic starfield slider — zero Goal input, zero Start/Steer/Queue clutter.
+ */
+@Composable
+internal fun AstraPersistentPopover(
+    expanded: Boolean,
+    selectedMinutes: Int,
+    active: Boolean,
+    mode: String,
+    onSelectMinutes: (Int) -> Unit,
+    onStop: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    if (!expanded) return
+    val density = LocalDensity.current
+    val yOffsetPx = -with(density) { 52.dp.roundToPx() }
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { visible = true }
+    Popup(
+        alignment = Alignment.BottomStart,
+        offset = IntOffset(0, yOffsetPx),
+        onDismissRequest = onDismiss,
+        properties = PopupProperties(focusable = true)
+    ) {
+        AnimatedVisibility(
+            visible = visible,
+            enter = fadeIn(tween(150)) + scaleIn(
+                initialScale = 0.88f,
+                transformOrigin = TransformOrigin(0.25f, 1f),
+                animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium)
+            ),
+            exit = fadeOut(tween(110)) + scaleOut(
+                targetScale = 0.92f,
+                transformOrigin = TransformOrigin(0.25f, 1f)
+            )
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(304.dp)
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                    .shadow(16.dp, RoundedCornerShape(22.dp), ambientColor = AstraViolet.copy(alpha = 0.35f), spotColor = AstraVioletBright.copy(alpha = 0.45f))
+            ) {
+                AstraPersistentSliderCard(
+                    selectedMinutes = selectedMinutes,
+                    onSelectMinutes = onSelectMinutes,
+                    active = active,
+                    mode = mode,
+                    onStop = onStop
                 )
             }
         }

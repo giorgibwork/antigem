@@ -352,7 +352,7 @@ fun MissionQueueScreen(
                 )
             }
             Text(
-                text = "Mission Queue",
+                text = "Dashboard",
                 color = TextPrimary,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold
@@ -453,7 +453,7 @@ fun MissionQueueScreen(
                 .fillMaxWidth()
                 .weight(1f)
         ) {
-            if (persistentState.mode != "IDLE") {
+            if (OmegaPersistentContract.isRunning(persistentState) || persistentState.mode == "ESCALATED") {
                 val persistentPillColor = when (persistentState.mode) {
                     "ACTIVE" -> AccentCyan
                     "SLEEPING" -> Color(0xFFA78BFA)
@@ -554,14 +554,33 @@ fun MissionQueueScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        if (persistentState.mode == "ESCALATED" && persistentState.lastError.isNotBlank()) {
-                            Text(
-                                text = persistentState.lastError,
-                                color = Tier2Crimson,
-                                fontSize = 12.sp,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                        if (persistentState.mode == "ESCALATED") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = persistentState.lastError.ifBlank { "Run escalated." },
+                                    color = Tier2Crimson,
+                                    fontSize = 12.sp,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedButton(
+                                    onClick = { runPersistentControl("stop") },
+                                    enabled = !persistentBusy,
+                                    border = BorderStroke(1.dp, Tier2Crimson),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = BgSurface2,
+                                        contentColor = Tier2Crimson
+                                    ),
+                                    modifier = Modifier.height(34.dp)
+                                ) {
+                                    Text(text = "Clear", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
                         }
                         if (persistentState.mode == "ACTIVE" || persistentState.mode == "SLEEPING" || persistentState.mode == "PAUSED") {
                             Row(
@@ -605,94 +624,6 @@ fun MissionQueueScreen(
                                 ) {
                                     Text(text = "Stop", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                 }
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(50.dp))
-                                        .background(BgSurface2)
-                                        .border(1.dp, StrokeSubtle, RoundedCornerShape(50.dp))
-                                        .padding(horizontal = 14.dp, vertical = 2.dp)
-                                ) {
-                                    BasicTextField(
-                                        value = steerDraft,
-                                        onValueChange = { steerDraft = it },
-                                        enabled = !persistentBusy,
-                                        textStyle = TextStyle(color = TextPrimary, fontSize = 13.sp),
-                                        cursorBrush = SolidColor(AccentCyan),
-                                        singleLine = true,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(vertical = 8.dp),
-                                        decorationBox = { innerTextField ->
-                                            Box(contentAlignment = Alignment.CenterStart) {
-                                                if (steerDraft.isEmpty()) {
-                                                    Text(
-                                                        text = "Steer mid-run (wakes sleep)…",
-                                                        color = TextTertiary,
-                                                        fontSize = 13.sp
-                                                    )
-                                                }
-                                                innerTextField()
-                                            }
-                                        }
-                                    )
-                                }
-                                Button(
-                                    onClick = {
-                                        if (steerDraft.isNotBlank() && !persistentBusy) {
-                                            scope.launch {
-                                                persistentBusy = true
-                                                OmegaIntake.runKernelCommandSuspend(context, "omega-persistent-steer", OmegaPersistentContract.buildSteerCommand(paths, steerDraft))
-                                                steerDraft = ""
-                                                persistentBusy = false
-                                                loadBoard()
-                                            }
-                                        }
-                                    },
-                                    enabled = !persistentBusy,
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = AccentCyan,
-                                        contentColor = Color.Black
-                                    ),
-                                    modifier = Modifier.height(40.dp)
-                                ) {
-                                    Text(text = "Steer", fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                                }
-                                OutlinedButton(
-                                    onClick = {
-                                        if (steerDraft.isNotBlank() && !persistentBusy) {
-                                            scope.launch {
-                                                persistentBusy = true
-                                                OmegaIntake.runKernelCommandSuspend(context, "omega-persistent-followup", OmegaPersistentContract.buildFollowUpCommand(paths, steerDraft))
-                                                steerDraft = ""
-                                                persistentBusy = false
-                                                loadBoard()
-                                            }
-                                        }
-                                    },
-                                    enabled = !persistentBusy,
-                                    border = BorderStroke(1.dp, AccentCyan),
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        containerColor = BgSurface2,
-                                        contentColor = AccentCyan
-                                    ),
-                                    modifier = Modifier.height(40.dp)
-                                ) {
-                                    Text(text = "+Next", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                }
-                            }
-                            if (persistentState.pendingSteers > 0 || persistentState.pendingFollowups > 0) {
-                                Text(
-                                    text = "Pending steers: ${persistentState.pendingSteers} · Follow-ups: ${persistentState.pendingFollowups}",
-                                    color = TextSecondary,
-                                    fontSize = 11.sp
-                                )
                             }
                         }
                     }

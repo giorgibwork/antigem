@@ -727,6 +727,29 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             localBackend.sendMessage(content)
             return
         }
+        // Codex-style seamless Persistent Mode: if slider is armed, sending in chat starts it; if running, steers it.
+        val trimmedForPersistent = content.trim()
+        if (trimmedForPersistent.isNotBlank()) {
+            val armedMins = OmegaPersistentArmState.consume()
+            val ctx = getApplication<Application>()
+            viewModelScope.launch(Dispatchers.IO) {
+                runCatching {
+                    val paths = ai.antigem.data.intake.OmegaBridge.resolve(java.io.File(ai.antigem.data.intake.OmegaIntake.homePath(ctx)))
+                    if (armedMins != null) {
+                        val cmd = ai.antigem.data.intake.OmegaPersistentContract.buildStartCommand(paths, trimmedForPersistent, armedMins)
+                        ai.antigem.data.intake.OmegaIntake.runKernelCommandSuspend(ctx, "omega-persistent-start", cmd)
+                        ai.antigem.data.intake.OmegaPersistentService.start(ctx)
+                    } else {
+                        val stateFile = ai.antigem.data.intake.OmegaPersistentContract.stateFile(paths)
+                        val st = ai.antigem.data.intake.OmegaPersistentContract.parseState(if (stateFile.canRead()) stateFile.readText() else "")
+                        if (st.active && (st.mode == "ACTIVE" || st.mode == "SLEEPING")) {
+                            val cmd = ai.antigem.data.intake.OmegaPersistentContract.buildSteerCommand(paths, trimmedForPersistent)
+                            ai.antigem.data.intake.OmegaIntake.runKernelCommandSuspend(ctx, "omega-persistent-steer", cmd)
+                        }
+                    }
+                }
+            }
+        }
         val refs = ai.antigem.data.files.AttachedFiles.refsOf(_attachments.value)
         // an Antigravity cloud chat runs in Google's cloud, where these paths mean nothing: its files go with the
         // message itself (AgyChatBackend.sendMessage), so its text gets no file list

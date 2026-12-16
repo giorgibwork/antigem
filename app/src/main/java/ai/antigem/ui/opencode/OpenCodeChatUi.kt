@@ -25,9 +25,11 @@ import ai.antigem.data.intake.OmegaBridge
 import ai.antigem.data.intake.OmegaIntake
 import ai.antigem.data.intake.OmegaPersistentContract
 import ai.antigem.data.intake.PersistentState
-import ai.antigem.service.OmegaPersistentService
+import ai.antigem.data.intake.OmegaPersistentService
 import ai.antigem.ui.chat.AstraVioletBright
-import ai.antigem.ui.chat.OmegaPersistentDialog
+import ai.antigem.ui.chat.AstraPersistentPopover
+import ai.antigem.ui.chat.OmegaPersistentArmState
+import androidx.compose.foundation.layout.Box
 import ai.antigem.ui.chat.OmegaPersistentStatusRow
 import ai.antigem.ui.chat.loadPersistentState
 import java.io.File
@@ -172,6 +174,7 @@ fun OpenCodeControlsStrip(backend: OpenCodeChatBackend) {
     val persistentScope = rememberCoroutineScope()
     var persistentState by remember { mutableStateOf(PersistentState()) }
     var persistentDialog by remember { mutableStateOf(false) }
+    val armedMinutes by OmegaPersistentArmState.armedMinutes.collectAsState()
     LaunchedEffect(Unit) {
         while (true) {
             persistentState = loadPersistentState(androidContext)
@@ -249,75 +252,46 @@ fun OpenCodeControlsStrip(backend: OpenCodeChatBackend) {
                     }
                 )
             }
+            val isRunning = OmegaPersistentContract.isRunning(persistentState)
             val persistentColor = when {
-                persistentState.active && persistentState.mode == "ACTIVE" -> AstraVioletBright
-                persistentState.active && persistentState.mode == "SLEEPING" -> Color(0xFFA78BFA)
-                persistentState.active && persistentState.mode == "PAUSED" -> Color(0xFFF59E0B)
+                isRunning && persistentState.mode == "ACTIVE" -> AstraVioletBright
+                isRunning && persistentState.mode == "SLEEPING" -> Color(0xFFA78BFA)
+                isRunning && persistentState.mode == "PAUSED" -> Color(0xFFF59E0B)
+                armedMinutes != null -> AstraVioletBright
                 else -> AstraVioletBright.copy(alpha = 0.85f)
             }
-            ControlChip(
-                text = OmegaPersistentContract.chipLabel(persistentState, null),
-                icon = Icons.Outlined.AllInclusive,
-                color = persistentColor,
-                highlighted = persistentState.active,
-                onClick = { persistentDialog = true }
-            )
+            Box {
+                ControlChip(
+                    text = OmegaPersistentContract.chipLabel(persistentState, armedMinutes),
+                    icon = Icons.Outlined.AllInclusive,
+                    color = persistentColor,
+                    highlighted = isRunning || armedMinutes != null,
+                    onClick = { persistentDialog = !persistentDialog }
+                )
+                AstraPersistentPopover(
+                    expanded = persistentDialog,
+                    selectedMinutes = if (isRunning) persistentState.budgetMinutes else (armedMinutes ?: 0),
+                    active = isRunning,
+                    mode = persistentState.mode,
+                    onSelectMinutes = { mins -> OmegaPersistentArmState.set(mins) },
+                    onStop = {
+                        persistentScope.launch {
+                            val pathsNow = OmegaBridge.resolve(File(OmegaIntake.homePath(androidContext)))
+                            OmegaIntake.runKernelCommandSuspend(
+                                androidContext,
+                                "omega-persistent-stop",
+                                OmegaPersistentContract.buildStopCommand(pathsNow)
+                            )
+                            OmegaPersistentService.stop(androidContext)
+                            OmegaPersistentArmState.set(null)
+                            persistentState = loadPersistentState(androidContext)
+                        }
+                    },
+                    onDismiss = { persistentDialog = false }
+                )
+            }
             ai.antigem.ui.chat.PromptsChip()
         }
-    }
-    if (persistentDialog) {
-        OmegaPersistentDialog(
-            state = persistentState,
-            onDismiss = { persistentDialog = false },
-            onStart = { goal, minutes ->
-                persistentScope.launch {
-                    val pathsNow = OmegaBridge.resolve(File(OmegaIntake.homePath(androidContext)))
-                    OmegaIntake.runKernelCommandSuspend(
-                        androidContext,
-                        "omega-persistent-start",
-                        OmegaPersistentContract.buildStartCommand(pathsNow, goal, minutes)
-                    )
-                    OmegaPersistentService.start(androidContext)
-                    persistentState = loadPersistentState(androidContext)
-                }
-            },
-            onPause = {
-                persistentScope.launch {
-                    val pathsNow = OmegaBridge.resolve(File(OmegaIntake.homePath(androidContext)))
-                    OmegaIntake.runKernelCommandSuspend(
-                        androidContext,
-                        "omega-persistent-pause",
-                        OmegaPersistentContract.buildPauseCommand(pathsNow)
-                    )
-                    OmegaPersistentService.start(androidContext)
-                    persistentState = loadPersistentState(androidContext)
-                }
-            },
-            onResume = {
-                persistentScope.launch {
-                    val pathsNow = OmegaBridge.resolve(File(OmegaIntake.homePath(androidContext)))
-                    OmegaIntake.runKernelCommandSuspend(
-                        androidContext,
-                        "omega-persistent-resume",
-                        OmegaPersistentContract.buildResumeCommand(pathsNow)
-                    )
-                    OmegaPersistentService.start(androidContext)
-                    persistentState = loadPersistentState(androidContext)
-                }
-            },
-            onStop = {
-                persistentScope.launch {
-                    val pathsNow = OmegaBridge.resolve(File(OmegaIntake.homePath(androidContext)))
-                    OmegaIntake.runKernelCommandSuspend(
-                        androidContext,
-                        "omega-persistent-stop",
-                        OmegaPersistentContract.buildStopCommand(pathsNow)
-                    )
-                    OmegaPersistentService.stop(androidContext)
-                    persistentState = loadPersistentState(androidContext)
-                }
-            }
-        )
     }
     if (effortSheet) {
         ai.antigem.ui.claude.ClaudeEffortSheet(
