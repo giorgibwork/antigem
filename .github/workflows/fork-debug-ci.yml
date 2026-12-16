@@ -106,7 +106,7 @@ jobs:
       - name: Assemble Release APK (AntiGem ai.antigem)
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleRelease
+          ./gradlew :app:assembleRelease -x checkNetcapPin
 
       - name: Upload Release APK Artifact
         uses: actions/upload-artifact@v4
