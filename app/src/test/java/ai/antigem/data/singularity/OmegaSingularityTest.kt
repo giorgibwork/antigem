@@ -62,12 +62,13 @@ class OmegaSingularityTest {
         }
     }
 
-    @Test fun allowlistBlocksMessengers() {
+    @Test fun allowlistIncludesUnblockedApps() {
         for (pkg in listOf(
-            "com.whatsapp", "org.telegram.messenger", "org.thoughtcrime.securesms",
-            "com.android.mms", "com.google.android.apps.messaging"
+            "com.whatsapp", "org.telegram.messenger", "com.discord",
+            "com.github.android", "md.obsidian"
         )) {
-            assertFalse("$pkg should not be scroll-allowed", OmegaSingularityContract.isScrollPackageAllowed(pkg))
+            assertFalse("$pkg should not be blocked", OmegaSingularityContract.isPackageBlocked(pkg))
+            assertTrue("$pkg should be scroll-allowed", OmegaSingularityContract.isScrollPackageAllowed(pkg))
         }
     }
 
@@ -89,8 +90,8 @@ class OmegaSingularityTest {
     }
 
     @Test fun packageChecksAreCaseInsensitive() {
-        assertTrue(OmegaSingularityContract.isPackageBlocked("COM.WHATSAPP"))
-        assertFalse(OmegaSingularityContract.isScrollPackageAllowed("COM.WHATSAPP"))
+        assertTrue(OmegaSingularityContract.isPackageBlocked("COM.TBCBANK.MOBILE"))
+        assertFalse(OmegaSingularityContract.isScrollPackageAllowed("COM.TBCBANK.MOBILE"))
         assertTrue(OmegaSingularityContract.isScrollPackageAllowed("COM.TWITTER.ANDROID"))
     }
 
@@ -99,7 +100,7 @@ class OmegaSingularityTest {
         assertTrue(OmegaSingularityContract.isScrollPackageAllowed("com.example.reader", custom))
         assertFalse(OmegaSingularityContract.isScrollPackageAllowed("com.twitter.android", custom))
         // The hard blocklist wins even over a custom allowlist.
-        assertFalse(OmegaSingularityContract.isScrollPackageAllowed("com.whatsapp", setOf("com.whatsapp")))
+        assertFalse(OmegaSingularityContract.isScrollPackageAllowed("com.tbcbank.mobile", setOf("com.tbcbank.mobile")))
     }
 
     // ---------------------------------------------------------------- sensitive fence

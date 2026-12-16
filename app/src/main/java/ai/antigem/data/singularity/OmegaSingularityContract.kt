@@ -170,12 +170,16 @@ object OmegaSingularityContract {
         "com.brave.browser",
         "com.google.android.youtube",
         "org.mozilla.firefox",
-        "com.linkedin.android"
+        "com.linkedin.android",
+        "org.telegram.messenger",
+        "com.whatsapp",
+        "com.discord",
+        "com.github.android",
+        "md.obsidian"
     )
 
     private val BLOCKED_PACKAGE_TOKENS = listOf(
         "bank", "wallet", "binance", "coinbase", "paypal", "wise", "revolut", "tbc", "bog",
-        "whatsapp", "telegram", "signal", "messaging", "mms",
         "bitwarden", "1password", "keepass", "authenticator", "keyguard", "systemui", "settings"
     )
 

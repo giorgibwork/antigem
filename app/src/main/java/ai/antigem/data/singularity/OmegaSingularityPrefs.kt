@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
 data class SingularitySettings(
-    val scrollVisionEnabled: Boolean = false,
+    val scrollVisionEnabled: Boolean = true,
     val clipboardAutopilotEnabled: Boolean = true,
     val localGatekeeperEnabled: Boolean = true,
     val sleepModeEnabled: Boolean = true,
@@ -46,7 +46,7 @@ object OmegaSingularityPrefs {
             ?.takeIf { it.isNotEmpty() }?.toSet()
             ?: OmegaSingularityContract.ALLOWLIST_PACKAGES
         _settings.value = SingularitySettings(
-            scrollVisionEnabled = p.getBoolean(KEY_SCROLL, false),
+            scrollVisionEnabled = p.getBoolean(KEY_SCROLL, true),
             clipboardAutopilotEnabled = p.getBoolean(KEY_CLIPBOARD, true),
             localGatekeeperEnabled = p.getBoolean(KEY_GATEKEEPER, true),
             sleepModeEnabled = p.getBoolean(KEY_SLEEP, true),
