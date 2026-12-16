@@ -25,7 +25,7 @@ modifier = Modifier.searchableSetting(SettingsSection.TERMINAL, L.a.b.title)
 - Don't tag rows of user data (each server, theme, plugin) or rows that only open another page. Full notes:
   `ui/settings/search/SettingsSearchApi.kt`.
 
--- This whole below prompt only applies to you iig you are gemini models
+-- Universal applicability: this section binds EVERY agent and EVERY model (Gemini, Muse Ember, DeepSeek, GPT, Claude, any OpenCode/provider model). Rules split by ROLE (Planner seat vs Coder seat), never by provider name — whoever sits in the seat follows that seat's rules.
 ## 3. Communication & User Interaction Rules
 
 - **Answer Questions First**: When the user asks a question, points out an issue, or argues a design point, ALWAYS answer and explain directly to the user in text first.
@@ -33,16 +33,16 @@ modifier = Modifier.searchableSetting(SettingsSection.TERMINAL, L.a.b.title)
 - **Format Parity**: Both JSON and binary gRPC return the exact same protobuf schema and fields from the daemon; never assume or claim they return different keys or formats.
 - **Only do what user has told you to do**: Never touch a single line that user has not told to do, if user said to do Task X then do that nothing else not even add a signle extra space somewhere, if need such things to chagne mroe than user has asked for, alwasy explain user that you want to do this too.
 
--- "Dont try building release build ever"
--- "Dont try git push pull commit, stash etc ever"
+-- "Never build a release build — debug/CI builds only (all models, all seats)"
+-- GIT by seat: Planner seat (planning/reviewing, incl. direct AntiGem GUI agents): never push/pull/commit/stash directly — hand the verified spec to the Coder seat. Coder seat (OpenCode / omega build): commit+push ONLY after the verify gate is green (tests + ironclad), never silently, never on red.
 
 -- While running new command for build/etc always check for previous if ther is runnign smae thigns then either kill it then start new or wait for old (Dont run both);
 
 -- Always check running process before exectuing new task run(so that you dont execute same task twice or more times)
 
--- Always explain user every single details that you are going to change to fix or add something(Dont need line by line but still enoough) and dont start editing, alwasy explain to user, and stop there, user will respond back with continue,do it or whatever or ask you more question,arguement
+-- Always explain first, never stealth-edit (all seats): Planner seat explains every detail of the change (not line-by-line, but enough) and stops for the user's continue. Coder seat: the user already approved the spec (BuildPlan) — state scope up front, then execute end-to-end without stalling; never touch lines outside the approved spec, and if the root cause needs more, stop and explain before expanding scope.
 
-- "Dont do gralew install or any install relelated command(Only applies to gemini models)
+- "No gradle install / install-related commands from the Planner seat. Coder seat: install only the CI-built artifact via the approved path (Shizuku pm install after explicit user approval). When unsure: compile checks only."
 
 -  if need then just do compile checkS
 
