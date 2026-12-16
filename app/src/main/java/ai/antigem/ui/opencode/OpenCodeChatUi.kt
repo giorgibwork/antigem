@@ -16,7 +16,23 @@ import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.AllInclusive
 import androidx.compose.material.icons.outlined.Lightbulb
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.Color
+import ai.antigem.data.intake.OmegaBridge
+import ai.antigem.data.intake.OmegaIntake
+import ai.antigem.data.intake.OmegaPersistentContract
+import ai.antigem.data.intake.PersistentState
+import ai.antigem.service.OmegaPersistentService
+import ai.antigem.ui.chat.AstraVioletBright
+import ai.antigem.ui.chat.OmegaPersistentDialog
+import ai.antigem.ui.chat.OmegaPersistentStatusRow
+import ai.antigem.ui.chat.loadPersistentState
+import java.io.File
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.outlined.Rule
@@ -153,6 +169,24 @@ fun OpenCodeControlsStrip(backend: OpenCodeChatBackend) {
     var agentSheet by remember { mutableStateOf(false) }
     var modeSheet by remember { mutableStateOf(false) }
     var effortSheet by remember { mutableStateOf(false) }
+    val persistentScope = rememberCoroutineScope()
+    var persistentState by remember { mutableStateOf(PersistentState()) }
+    var persistentDialog by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            persistentState = loadPersistentState(androidContext)
+            delay(8_000)
+        }
+    }
+    var persistentNowSec by remember { mutableStateOf(System.currentTimeMillis() / 1000.0) }
+    LaunchedEffect(persistentState.active) {
+        if (persistentState.active) {
+            while (true) {
+                persistentNowSec = System.currentTimeMillis() / 1000.0
+                delay(1000)
+            }
+        }
+    }
     // thinking levels of the chat's model: "none" (where the model has it) is the Thinking switch, the rest are Effort
     val model = models.firstOrNull { it.id == selectedModel }
     val variants = variantsByModel[selectedModel].orEmpty()
@@ -160,6 +194,7 @@ fun OpenCodeControlsStrip(backend: OpenCodeChatBackend) {
     val levels = variants.filter { it != "none" }
     val thinkingOff = variant == "none"
     // 4dp like the Claude and Antigravity rows: the input area keeps its height when switching agents
+    OmegaPersistentStatusRow(androidContext, persistentState, persistentNowSec, persistentScope) { persistentDialog = true }
     Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp)) {
         notice?.let {
             Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -214,8 +249,75 @@ fun OpenCodeControlsStrip(backend: OpenCodeChatBackend) {
                     }
                 )
             }
+            val persistentColor = when {
+                persistentState.active && persistentState.mode == "ACTIVE" -> AstraVioletBright
+                persistentState.active && persistentState.mode == "SLEEPING" -> Color(0xFFA78BFA)
+                persistentState.active && persistentState.mode == "PAUSED" -> Color(0xFFF59E0B)
+                else -> AstraVioletBright.copy(alpha = 0.85f)
+            }
+            ControlChip(
+                text = OmegaPersistentContract.chipLabel(persistentState, null),
+                icon = Icons.Outlined.AllInclusive,
+                color = persistentColor,
+                highlighted = persistentState.active,
+                onClick = { persistentDialog = true }
+            )
             ai.antigem.ui.chat.PromptsChip()
         }
+    }
+    if (persistentDialog) {
+        OmegaPersistentDialog(
+            state = persistentState,
+            onDismiss = { persistentDialog = false },
+            onStart = { goal, minutes ->
+                persistentScope.launch {
+                    val pathsNow = OmegaBridge.resolve(File(OmegaIntake.homePath(androidContext)))
+                    OmegaIntake.runKernelCommandSuspend(
+                        androidContext,
+                        "omega-persistent-start",
+                        OmegaPersistentContract.buildStartCommand(pathsNow, goal, minutes)
+                    )
+                    OmegaPersistentService.start(androidContext)
+                    persistentState = loadPersistentState(androidContext)
+                }
+            },
+            onPause = {
+                persistentScope.launch {
+                    val pathsNow = OmegaBridge.resolve(File(OmegaIntake.homePath(androidContext)))
+                    OmegaIntake.runKernelCommandSuspend(
+                        androidContext,
+                        "omega-persistent-pause",
+                        OmegaPersistentContract.buildPauseCommand(pathsNow)
+                    )
+                    OmegaPersistentService.start(androidContext)
+                    persistentState = loadPersistentState(androidContext)
+                }
+            },
+            onResume = {
+                persistentScope.launch {
+                    val pathsNow = OmegaBridge.resolve(File(OmegaIntake.homePath(androidContext)))
+                    OmegaIntake.runKernelCommandSuspend(
+                        androidContext,
+                        "omega-persistent-resume",
+                        OmegaPersistentContract.buildResumeCommand(pathsNow)
+                    )
+                    OmegaPersistentService.start(androidContext)
+                    persistentState = loadPersistentState(androidContext)
+                }
+            },
+            onStop = {
+                persistentScope.launch {
+                    val pathsNow = OmegaBridge.resolve(File(OmegaIntake.homePath(androidContext)))
+                    OmegaIntake.runKernelCommandSuspend(
+                        androidContext,
+                        "omega-persistent-stop",
+                        OmegaPersistentContract.buildStopCommand(pathsNow)
+                    )
+                    OmegaPersistentService.stop(androidContext)
+                    persistentState = loadPersistentState(androidContext)
+                }
+            }
+        )
     }
     if (effortSheet) {
         ai.antigem.ui.claude.ClaudeEffortSheet(

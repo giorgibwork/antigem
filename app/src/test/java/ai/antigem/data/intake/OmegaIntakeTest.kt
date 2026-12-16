@@ -553,6 +553,8 @@ class OmegaIntakeTest {
         val cmd = EgoCdpProtocol.buildChromiumLaunchCommand("/data/user/0/ai.antidev/files/home", 19333)
         assertTrue(cmd.contains("--remote-debugging-port=19333"))
         assertTrue(cmd.contains("--disable-blink-features=AutomationControlled"))
+        assertTrue(cmd.contains("--remote-allow-origins=*"))
+        assertTrue(cmd.contains("nohup setsid"))
         assertTrue(cmd.contains("--user-data-dir='/data/user/0/ai.antidev/files/home/.agent-browser-profile'"))
         assertTrue(cmd.contains("DEBIAN_FRONTEND=noninteractive"))
         assertTrue(cmd.contains("termux-keyring"))
