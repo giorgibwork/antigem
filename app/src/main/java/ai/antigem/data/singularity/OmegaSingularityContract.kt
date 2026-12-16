@@ -100,6 +100,21 @@ data class ArsenalRun(
 )
 
 /**
+ * Last feral-swarm run (omega_arsenal.py feral -> _persist("feral")) as the
+ * Hub shows it: proven winner, unasked 100x survivor, guillotine fired
+ * count. Defaults are the safe empty state before any run is persisted.
+ */
+data class FeralResult(
+    val ok: Boolean = false,
+    val mode: String = "",
+    val provenWinnerGenerator: String = "",
+    val provenWinnerText: String = "",
+    val unaskedTag: String = "",
+    val unaskedText: String = "",
+    val firedCount: Int = 0
+)
+
+/**
  * Hard 5% quota floor verdict from vibe_shield.py: below the floor the
  * guard forces the free pool (FORCE_FREE_POOL) and sparing Neon is off;
  * at/above it, sparing Neon is ALLOW_NEON. Defaults are the safe ALLOW path
@@ -403,6 +418,8 @@ object OmegaSingularityContract {
 
     fun arsenalHistoryFile(paths: OmegaBridgePaths): File = File(paths.sharedRoot, "arsenal/history.jsonl")
 
+    fun arsenalLastRunsFile(paths: OmegaBridgePaths): File = File(paths.sharedRoot, "arsenal/last_runs.json")
+
     /** What every chat is handed: the distilled mind model, trimmed and bounded to 1400 chars. */
     fun formatMindModelContext(rawMarkdown: String): String? {
         val trimmed = rawMarkdown.trim()
@@ -525,6 +542,61 @@ object OmegaSingularityContract {
         val ok = src.boolField("ok") ?: (total > 0 && healthy >= total)
         return ArsenalHealth(ok = ok, healthy = healthy, total = total, engines = engines)
     }
+
+    /**
+     * Parses arsenal/last_runs.json -> runs.feral.result (omega_arsenal.py
+     * feral, persisted by _persist). Malformed/missing input yields the
+     * safe empty FeralResult.
+     */
+    fun parseFeralResult(jsonText: String): FeralResult {
+        val trimmed = jsonText.trim()
+        if (trimmed.isEmpty()) return FeralResult()
+        val root = try {
+            Json.parseToJsonElement(trimmed) as? JsonObject
+        } catch (e: Exception) {
+            null
+        } ?: return FeralResult()
+        val runs = root["runs"] as? JsonObject ?: return FeralResult()
+        val record = runs["feral"] as? JsonObject ?: return FeralResult()
+        val result = record["result"] as? JsonObject ?: return FeralResult()
+        val winner = result["proven_winner"] as? JsonObject
+        val leap = result["unasked_100x_leap"] as? JsonObject
+        return FeralResult(
+            ok = result.boolField("ok") ?: record.boolField("ok") ?: false,
+            mode = result.stringField("mode") ?: "",
+            provenWinnerGenerator = winner?.stringField("generator") ?: "",
+            provenWinnerText = winner?.stringField("mechanism")
+                ?: winner?.stringField("text") ?: "",
+            unaskedTag = leap?.stringField("tag") ?: "",
+            unaskedText = leap?.stringField("mechanism")
+                ?: leap?.stringField("text") ?: "",
+            firedCount = result.intField("fired_count") ?: 0
+        )
+    }
+
+    /**
+     * Decision-2 clipboard pre-screen verdict from last_runs.json
+     * (omega_arsenal.py prescreen). Fail-open: malformed output, a missing
+     * verdict, or a hash mismatch (a newer clip won the race) all keep the
+     * clip — the local sensitive/gatekeeper fences already ran first.
+     */
+    fun parsePrescreenVerdict(jsonText: String, expectedHash: String): Boolean {
+        val trimmed = jsonText.trim()
+        if (trimmed.isEmpty()) return true
+        val root = try {
+            Json.parseToJsonElement(trimmed) as? JsonObject
+        } catch (e: Exception) {
+            return true
+        } ?: return true
+        val runs = root["runs"] as? JsonObject ?: return true
+        val record = runs["prescreen"] as? JsonObject ?: return true
+        val result = record["result"] as? JsonObject ?: return true
+        if (result.stringField("text_hash") != expectedHash) return true
+        return result.boolField("kept") ?: true
+    }
+
+    /** Battery guard: pause heavy background workers below 20% (unknown -1 never pauses). */
+    fun isBatteryTooLow(levelPercent: Int): Boolean = levelPercent in 0..19
 
     /**
      * Parses arsenal/history.jsonl. Real kernel lines are
@@ -825,11 +897,19 @@ object OmegaSingularityContract {
         return if (offline) "$base --offline" else base
     }
 
+    fun buildArsenalFeralCommand(paths: OmegaBridgePaths, goal: String, offline: Boolean = true): String {
+        val base = py(paths, "omega_arsenal.py", "feral ${OmegaIntake.shellQuote(goal)}")
+        return if (offline) "$base --offline" else base
+    }
+
     fun buildArsenalBayesCommand(paths: OmegaBridgePaths, topic: String): String =
         py(paths, "omega_arsenal.py", "bayes --topic ${OmegaIntake.shellQuote(topic)}")
 
     fun buildArsenalVerifyCommand(paths: OmegaBridgePaths, text: String): String =
         py(paths, "omega_arsenal.py", "verify --text ${OmegaIntake.shellQuote(text)}")
+
+    fun buildPrescreenCommand(paths: OmegaBridgePaths, text: String): String =
+        py(paths, "omega_arsenal.py", "prescreen --text ${OmegaIntake.shellQuote(text)}")
 
     fun buildArsenalDecideCommand(paths: OmegaBridgePaths, mode: String): String {
         val safeMode = mode.trim().lowercase(Locale.US)

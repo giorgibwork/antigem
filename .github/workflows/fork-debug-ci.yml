@@ -53,7 +53,7 @@ jobs:
       - name: Compile, Run Fork Unit Tests, and Assemble Debug APK (ai.antidev)
         run: |
           chmod +x gradlew
-          ./gradlew :app:compileDebugKotlin :app:testDebugUnitTest --tests "ai.antigem.data.intake.*" :app:assembleDebug
+          ./gradlew :app:compileDebugKotlin :app:testDebugUnitTest --tests "ai.antigem.data.intake.*" --tests "ai.antigem.data.singularity.*" :app:assembleDebug
           APK=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
           APKSIGNER=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1)
           echo "Using apksigner: $APKSIGNER"

@@ -1108,4 +1108,52 @@ class OmegaSingularityTest {
             assertTrue("missing python3: $cmd", cmd.contains(" python3 "))
         }
     }
+
+    // ------------------------------------------------- Stage B: feral swarm + prescreen + battery guard
+
+    @Test fun feralAndPrescreenCommandBuilders() {
+        withPaths { paths ->
+            val offline = OmegaSingularityContract.buildArsenalFeralCommand(paths, "speed it up")
+            assertTrue(offline.contains("omega_arsenal.py feral 'speed it up' --offline"))
+            val online = OmegaSingularityContract.buildArsenalFeralCommand(paths, "it's fast", offline = false)
+            assertTrue(online.contains("feral 'it'\\''s fast'"))
+            assertFalse(online.contains("--offline"))
+            val pre = OmegaSingularityContract.buildPrescreenCommand(paths, "clip text")
+            assertTrue(pre.contains("omega_arsenal.py prescreen --text 'clip text'"))
+        }
+    }
+
+    @Test fun parseFeralResultFromLastRuns() {
+        val json = """{"updated_ts":1.0,"runs":{"feral":{"ts":2.0,"ok":true,"result":{"ok":true,"mode":"offline","fired_count":3,"proven_winner":{"generator":"unasked_100x_wildcard","mechanism":"wild mechanism"},"unasked_100x_leap":{"tag":"[UNASKED 100x LEAP — SURVIVED GUILLOTINE]","mechanism":"wild mechanism"}}}}}"""
+        val r = OmegaSingularityContract.parseFeralResult(json)
+        assertTrue(r.ok)
+        assertEquals("offline", r.mode)
+        assertEquals("unasked_100x_wildcard", r.provenWinnerGenerator)
+        assertEquals("wild mechanism", r.provenWinnerText)
+        assertEquals("[UNASKED 100x LEAP — SURVIVED GUILLOTINE]", r.unaskedTag)
+        assertEquals(3, r.firedCount)
+        assertEquals("", OmegaSingularityContract.parseFeralResult("").provenWinnerGenerator)
+        assertEquals(0, OmegaSingularityContract.parseFeralResult("not json").firedCount)
+        assertEquals(0, OmegaSingularityContract.parseFeralResult("{}").firedCount)
+    }
+
+    @Test fun parsePrescreenVerdictFailOpenCases() {
+        fun verdict(hash: String, kept: Boolean): String =
+            """{"runs":{"prescreen":{"ok":true,"result":{"text_hash":"$hash","kept":$kept}}}}"""
+        assertTrue(OmegaSingularityContract.parsePrescreenVerdict(verdict("abc", true), "abc"))
+        assertFalse(OmegaSingularityContract.parsePrescreenVerdict(verdict("abc", false), "abc"))
+        // Hash race / malformed / missing all fail open (keep the clip).
+        assertTrue(OmegaSingularityContract.parsePrescreenVerdict(verdict("xyz", false), "abc"))
+        assertTrue(OmegaSingularityContract.parsePrescreenVerdict("", "abc"))
+        assertTrue(OmegaSingularityContract.parsePrescreenVerdict("not json", "abc"))
+        assertTrue(OmegaSingularityContract.parsePrescreenVerdict("{}", "abc"))
+    }
+
+    @Test fun batteryTooLowBoundaries() {
+        assertTrue(OmegaSingularityContract.isBatteryTooLow(0))
+        assertTrue(OmegaSingularityContract.isBatteryTooLow(19))
+        assertFalse(OmegaSingularityContract.isBatteryTooLow(20))
+        assertFalse(OmegaSingularityContract.isBatteryTooLow(100))
+        assertFalse(OmegaSingularityContract.isBatteryTooLow(-1))
+    }
 }

@@ -11,6 +11,7 @@ import ai.antigem.data.singularity.ApiBlueprint
 import ai.antigem.data.singularity.ArsenalHealth
 import ai.antigem.data.singularity.ArsenalRun
 import ai.antigem.data.singularity.EvolutionCandidate
+import ai.antigem.data.singularity.FeralResult
 import ai.antigem.data.singularity.GhostScoutResult
 import ai.antigem.data.singularity.OmegaClipboardWatcher
 import ai.antigem.data.singularity.OmegaLocalGatekeeper
@@ -111,7 +112,8 @@ private data class HubData(
     val deals: List<SniperDeal> = emptyList(),
     val blueprints: List<ApiBlueprint> = emptyList(),
     val vscreenJobs: List<VScreenJob> = emptyList(),
-    val candidates: List<EvolutionCandidate> = emptyList()
+    val candidates: List<EvolutionCandidate> = emptyList(),
+    val feralResult: FeralResult = FeralResult()
 )
 
 /**
@@ -149,6 +151,7 @@ fun OmegaSingularityHub(
     var ghostGoal by remember { mutableStateOf("") }
     var omInput by remember { mutableStateOf("") }
     var vibeInput by remember { mutableStateOf("") }
+    var feralInput by remember { mutableStateOf("") }
 
     suspend fun reloadAll() {
         val loaded = withContext(Dispatchers.IO) {
@@ -179,6 +182,9 @@ fun OmegaSingularityHub(
                 ),
                 candidates = OmegaSingularityContract.parseEvolutionCandidates(
                     readText(OmegaSingularityContract.evolutionCandidatesFile(p))
+                ),
+                feralResult = OmegaSingularityContract.parseFeralResult(
+                    readText(OmegaSingularityContract.arsenalLastRunsFile(p))
                 )
             )
         }
@@ -779,6 +785,21 @@ fun OmegaSingularityHub(
                         }
                     }
 
+                    FeralSwarmCard(
+                        goal = feralInput,
+                        onGoalChange = { feralInput = it },
+                        busy = busy,
+                        result = data.feralResult,
+                        onRun = {
+                            runKernel(
+                                "omega-arsenal-feral",
+                                OmegaSingularityContract.buildArsenalFeralCommand(
+                                    paths(), feralInput.trim(), offline = true
+                                )
+                            )
+                        }
+                    )
+
                     if (data.arsenalRuns.isEmpty()) {
                         SingCard(title = "Recent Oracle Runs") {
                             SingEmptyText("No arsenal runs yet. Fire a weapon above and it lands here.")
@@ -1198,6 +1219,20 @@ fun OmegaSingularityHub(
                 }
 
                 SingularityTab.EVOLVE -> {
+                    FeralSwarmCard(
+                        goal = feralInput,
+                        onGoalChange = { feralInput = it },
+                        busy = busy,
+                        result = data.feralResult,
+                        onRun = {
+                            runKernel(
+                                "omega-arsenal-feral",
+                                OmegaSingularityContract.buildArsenalFeralCommand(
+                                    paths(), feralInput.trim(), offline = true
+                                )
+                            )
+                        }
+                    )
                     SingCard(title = "Artifact Sandbox & Step-Replay Diff") {
                         Text(
                             text = "Every agent run executes in isolated \$TMPDIR sub-sandboxes, so artifacts never pollute the real tree. Step-replay re-runs a recorded trajectory and diffs it bit-exact against the original.",
@@ -1320,6 +1355,74 @@ private fun readClipboardText(context: Context): String {
         .mapNotNull { clip.getItemAt(it).text?.toString() }
         .joinToString("\n")
         .trim()
+}
+
+@Composable
+private fun FeralSwarmCard(
+    goal: String,
+    onGoalChange: (String) -> Unit,
+    busy: Boolean,
+    result: FeralResult,
+    onRun: () -> Unit
+) {
+    SingCard(title = "Feral 100x Swarm") {
+        Text(
+            text = "Room 1 fires 4 feral generators with zero prosecutor constraints (offline, $0); Room 2's cold guillotine mechanically kills consensus, math lies and ruin plays, then Decision-2 picks the proven winner.",
+            color = SingTextSecondary,
+            fontSize = 13.sp
+        )
+        SingTextField(
+            value = goal,
+            onValueChange = onGoalChange,
+            placeholder = "Goal for the swarm…"
+        )
+        SingPrimaryButton(text = "⚡ Feral 100x Swarm", enabled = !busy && goal.isNotBlank()) {
+            onRun()
+        }
+        if (result.provenWinnerGenerator.isBlank() && result.unaskedTag.isBlank() && result.firedCount == 0) {
+            SingEmptyText("No swarm run yet. Fire one — proven winner, unasked survivor and fired count land here.")
+        } else {
+            if (result.provenWinnerGenerator.isNotBlank()) {
+                Text(
+                    text = "Proven Winner · ${result.provenWinnerGenerator}",
+                    color = SingTextPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                if (result.provenWinnerText.isNotBlank()) {
+                    Text(
+                        text = result.provenWinnerText,
+                        color = SingTextSecondary,
+                        fontSize = 13.sp,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            if (result.unaskedTag.isNotBlank()) {
+                Text(
+                    text = "Unasked 100x Survivor",
+                    color = SingEmerald,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = result.unaskedTag,
+                    color = SingTextSecondary,
+                    fontSize = 12.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SingPill(text = "Fired by Guillotine: ${result.firedCount}", color = SingAmber)
+                if (result.mode.isNotBlank()) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    SingPill(text = result.mode, color = SingTextSecondary)
+                }
+            }
+        }
+    }
 }
 
 @Composable

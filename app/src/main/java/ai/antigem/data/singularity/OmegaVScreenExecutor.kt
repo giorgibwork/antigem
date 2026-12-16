@@ -3,6 +3,7 @@ package ai.antigem.data.singularity
 import android.content.Context
 import android.graphics.Path
 import android.graphics.Rect
+import android.os.BatteryManager
 import android.os.Build
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
@@ -69,6 +70,15 @@ object OmegaVScreenExecutor {
         val scoutGoal = goal.trim()
         if (!isReadOnlyKind(KIND)) {
             return@withContext GhostScoutResult(false, 0, "Ghost Scout refused: kind $KIND is not read-only.")
+        }
+        // Battery guard: pause under 20% before opening anything.
+        val battery = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+        val capacity = battery?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
+        if (OmegaSingularityContract.isBatteryTooLow(capacity)) {
+            return@withContext GhostScoutResult(
+                false, 0,
+                "Ghost Scout paused: battery below 20%. Charge past 20% and run again."
+            )
         }
         if (!OmegaSingularityContract.isScrollPackageAllowed(pkg)) {
             return@withContext GhostScoutResult(

@@ -118,6 +118,22 @@ object OmegaClipboardWatcher {
             if (now - lastAutoScoutMs < AUTO_SCOUT_INTERVAL_MS) return
             lastAutoScoutMs = now
         }
+        // Decision-2 pre-screen (0 output tokens): only clips the judge
+        // scores as directly useful earn the expensive scout run. Offline
+        // or keyless verdicts fail open (kept), preserving prior behavior;
+        // the sensitive/gatekeeper fences above always ran first.
+        val keep = runCatching {
+            OmegaIntake.runKernelCommandSuspend(
+                context, "omega-singularity-clip-prescreen",
+                OmegaSingularityContract.buildPrescreenCommand(paths, text.take(2_000))
+            )
+            val verdictText = runCatching {
+                val f = OmegaSingularityContract.arsenalLastRunsFile(paths)
+                if (f.canRead()) f.readText() else ""
+            }.getOrDefault("")
+            OmegaSingularityContract.parsePrescreenVerdict(verdictText, hash)
+        }.getOrDefault(true)
+        if (!keep) return
         runCatching {
             OmegaIntake.runKernelCommandSuspend(
                 context, "omega-singularity-clip-scout",

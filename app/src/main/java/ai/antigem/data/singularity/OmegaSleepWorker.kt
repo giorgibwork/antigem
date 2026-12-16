@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.BatteryManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -39,6 +40,11 @@ class OmegaSleepWorker(appContext: Context, params: WorkerParameters) :
     override suspend fun doWork(): Result {
         OmegaSingularityPrefs.init(applicationContext)
         if (!OmegaSingularityPrefs.settings.value.sleepModeEnabled) return Result.success()
+
+        // Battery guard: pause under 20% (unknown level never pauses).
+        val battery = applicationContext.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+        val capacity = battery?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
+        if (OmegaSingularityContract.isBatteryTooLow(capacity)) return Result.success()
 
         val paths = OmegaBridge.resolve(File(OmegaIntake.homePath(applicationContext)))
         val run = OmegaIntake.runKernelCommandSuspend(
