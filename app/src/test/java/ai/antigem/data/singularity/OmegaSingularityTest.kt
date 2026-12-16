@@ -39,7 +39,7 @@ class OmegaSingularityTest {
         assertTrue("com.twitter.android" in OmegaSingularityContract.ALLOWLIST_PACKAGES)
         assertTrue("com.zhiliaoapp.musically" in OmegaSingularityContract.ALLOWLIST_PACKAGES)
         assertTrue("com.ss.android.ugc.trill" in OmegaSingularityContract.ALLOWLIST_PACKAGES)
-        assertEquals(9, OmegaSingularityContract.ALLOWLIST_PACKAGES.size)
+        assertEquals(14, OmegaSingularityContract.ALLOWLIST_PACKAGES.size)
     }
 
     @Test fun allowlistAllowsXChromeRedditYoutubeAndTikTok() {
