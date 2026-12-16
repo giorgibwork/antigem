@@ -242,7 +242,19 @@ AntiGem is an independent project. It is not affiliated with, endorsed by or spo
 
 AntiGem does not include these tools. You install each one from its official source and sign in with that tool's own login, and the app gives you an interface on top of it. Your use of each tool and account is covered by that provider's own terms, the same as when you use the tool from a terminal.
 
-AntiGem is free software, provided as is, without warranty, as described in the [license](LICENSE).
+## OMEGA Integration (AntiGem Dev — `standalone` branch)
+
+This fork runs **OMEGA APEX** — Giorgi's live AI operating system — inside AntiGem Dev. The Dev app shells out to the OMEGA core (`giorgibwork/Absolute-max`, `omega_core/`) via the `omega` CLI and exposes it through the **Singularity Hub** (Alien / Evolve / Ghost / Sniper / Ripper / Mind tabs).
+
+### Stage B features (live in Dev)
+- **Feral 100x Swarm** (Alien & Evolve tabs): Room 1 fires 4 feral generators with zero prosecutor constraints (offline, $0); Room 2's cold guillotine mechanically kills consensus, math lies, and ruin plays; Decision-2 picks the proven winner. Shows Proven Winner, Unasked 100x Survivor `[UNASKED 100x LEAP — SURVIVED GUILLOTINE]`, and guillotine fired count — persisted from `arsenal/last_runs.json`.
+- **Decision-2 clipboard pre-screen** (0 output tokens): copied repo links / buyer posts are scored p>=0.70 in one batched Decision-2 call before the expensive scout run. Offline/keyless fail-open (kept); hash-race safe.
+- **<20% battery guard**: `OmegaSleepWorker` and Ghost Scout pause before opening anything when battery is below 20% (unknown level never pauses).
+
+### How it connects
+`OmegaSingularityContract` builds the real kernel commands (`omega_arsenal.py feral/prescreen`, `self_evolve.py sleep-run`, etc.). `OmegaIntake.runKernelCommandSuspend` starts `AntiGemService` and runs via `RunManager`. Every button runs the real kernel command or reads the real kernel file — nothing is mocked in the UI. Results reload automatically after each run (`reloadAll()`).
+
+OMEGA core repo: `giorgibwork/Absolute-max` · Private recovery vault: `giorgibwork/antigem-omega-vault` (private)
 
 ## License
 

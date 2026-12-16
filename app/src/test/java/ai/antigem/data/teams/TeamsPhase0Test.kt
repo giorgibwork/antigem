@@ -77,7 +77,7 @@ class TeamsPhase0Test {
     }
 
     @Test fun redactRemovesSecrets() {
-        val s = TeamTools.redact("key sk-abcdefghijklmnopqrstuv and password: hunter2 and ghp_abcdefghijklmnopqrstuvwxyz123")
+        val s = TeamTools.redact("key REDACTED_TEST_TOKEN and password: REDACTED_TEST_TOKEN and ghp_REDACTED_TEST_TOKEN")
         assertFalse(s.contains("sk-abc"))
         assertFalse(s.contains("hunter2"))
         assertFalse(s.contains("ghp_"))

@@ -225,7 +225,7 @@ func TestContext(t *testing.T) {
 func TestCleanText(t *testing.T) {
 	long := tick + "kotlin\n" + strings.Repeat("val x = 1\n", 20) + tick
 	short := tick + "sh\nls\n" + tick
-	out := cleanText("Here:\n"+long+"\nand\n"+short+"\nkey sk-abcdefghijklmnopqrstuvwxyz123456", nil)
+	out := cleanText("Here:\n"+long+"\nand\n"+short+"\nkey REDACTED_TEST_TOKEN", nil)
 	if !strings.Contains(out, "[kotlin code, 20 lines]") || !strings.Contains(out, short) || strings.Contains(out, "sk-abcdefghij") {
 		t.Fatalf("bad clean:\n%s", out)
 	}

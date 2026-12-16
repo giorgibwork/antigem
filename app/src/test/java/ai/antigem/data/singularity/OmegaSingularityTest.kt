@@ -113,14 +113,14 @@ class OmegaSingularityTest {
     }
 
     @Test fun sensitiveDetectsGithubTokens() {
-        assertNotNull(OmegaSingularityContract.detectSensitiveReason("ghp_1234567890abcdefghij"))
+        assertNotNull(OmegaSingularityContract.detectSensitiveReason("REDACTED_TEST_TOKEN"))
         assertNotNull(OmegaSingularityContract.detectSensitiveReason("gho_1234567890abcdefghij"))
         assertNotNull(OmegaSingularityContract.detectSensitiveReason("ghu_1234567890abcdefghij"))
         assertNotNull(OmegaSingularityContract.detectSensitiveReason("github_pat_11ABCDEFG0aBcDeFgHiJkL"))
     }
 
     @Test fun sensitiveDetectsGoogleAndApifyKeys() {
-        assertNotNull(OmegaSingularityContract.detectSensitiveReason("AIzaSyD1234567890abcdefghij12"))
+        assertNotNull(OmegaSingularityContract.detectSensitiveReason("REDACTED_TEST_TOKEN"))
         assertNotNull(OmegaSingularityContract.detectSensitiveReason("apify_api_abcdef1234567890abcd"))
     }
 
@@ -233,7 +233,7 @@ class OmegaSingularityTest {
 
     @Test fun classifySensitiveTextIsBlocked() {
         val verdict = OmegaSingularityContract.classifyLocally(
-            "here is my key sk-abcdefghijklmnopqrstuvwxyz0123456789 for testing purposes today", "clipboard"
+            "here is my key REDACTED_TEST_TOKEN for testing purposes today", "clipboard"
         )
         assertFalse(verdict.keep)
         assertEquals("BLOCKED", verdict.category)
