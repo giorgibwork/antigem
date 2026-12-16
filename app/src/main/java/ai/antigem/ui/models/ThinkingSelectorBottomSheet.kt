@@ -32,6 +32,8 @@ import ai.antigem.domain.model.ThinkingPreference
 import ai.antigem.theme.ClaudeDarkSurface
 import ai.antigem.theme.ClaudeTerracotta
 import ai.antigem.i18n.L
+import ai.antigem.ui.chat.AstraPersistentSliderCard
+import ai.antigem.data.intake.OmegaPersistentContract
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -88,7 +90,26 @@ fun ThinkingSelectorBottomSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // 120Hz Astra Cosmic Effort Slider synced with ThinkingLevel stops
+            val levelsAll = ThinkingLevel.values()
+            val presetsAll = OmegaPersistentContract.DURATION_PRESETS_MIN
+            val mappedPreset = presetsAll.getOrElse(
+                (levelsAll.indexOf(selectedLevel).coerceAtLeast(0) * presetsAll.lastIndex) / levelsAll.lastIndex.coerceAtLeast(1)
+            ) { presetsAll.last() }
+            AstraPersistentSliderCard(
+                selectedMinutes = mappedPreset,
+                onSelectMinutes = { pickedMin ->
+                    val pIdx = presetsAll.indexOf(pickedMin).coerceAtLeast(0)
+                    val lIdx = ((pIdx * levelsAll.lastIndex) / presetsAll.lastIndex.coerceAtLeast(1)).coerceIn(0, levelsAll.lastIndex)
+                    selectedLevel = levelsAll[lIdx]
+                },
+                active = false,
+                mode = "IDLE"
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
 
             // Level Options
             ThinkingLevel.values().forEach { level ->

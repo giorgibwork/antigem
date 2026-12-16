@@ -1,7 +1,12 @@
 package ai.antigem.ui.chat
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import ai.antigem.ui.components.CodexAstraViolet
+import ai.antigem.ui.components.CodexBrailleSpinner
+import ai.antigem.ui.components.CodexShimmerText
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -95,19 +100,20 @@ fun StepGroupPill(group: ChatFeedItem.StepGroup, onToggle: () -> Unit, modifier:
 
     val rotation by animateFloatAsState(
         targetValue = if (group.expanded) 90f else 0f,
-        animationSpec = tween(durationMillis = 180),
+        animationSpec = spring(dampingRatio = 0.76f, stiffness = Spring.StiffnessMediumLow),
         label = "step_group_chevron"
     )
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
 
     Surface(
         shape = RoundedCornerShape(10.dp),
-        color = onSurface.copy(alpha = 0.04f),
-        border = BorderStroke(1.dp, onSurface.copy(alpha = 0.08f)),
+        color = if (group.live) CodexAstraViolet.copy(alpha = 0.06f) else onSurface.copy(alpha = 0.04f),
+        border = BorderStroke(1.dp, if (group.live) CodexAstraViolet.copy(alpha = 0.35f) else onSurface.copy(alpha = 0.08f)),
         modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 3.dp)
     ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .a11yMinTouchTarget(LocalTalkBackOn.current)
@@ -124,11 +130,7 @@ fun StepGroupPill(group: ChatFeedItem.StepGroup, onToggle: () -> Unit, modifier:
         ) {
             Box(modifier = Modifier.size(14.dp), contentAlignment = Alignment.Center) {
                 when {
-                    group.live -> Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .background(accent, CircleShape)
-                    )
+                    group.live -> CodexBrailleSpinner(color = CodexAstraViolet, fontSize = 13.sp)
                     summary.failed > 0 -> Icon(Icons.Default.Warning, contentDescription = null, tint = danger, modifier = Modifier.size(14.dp))
                     else -> Icon(Icons.Default.DoneAll, contentDescription = null, tint = QuotaGreen, modifier = Modifier.size(14.dp))
                 }
@@ -138,7 +140,7 @@ fun StepGroupPill(group: ChatFeedItem.StepGroup, onToggle: () -> Unit, modifier:
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     when {
                         group.live && group.startedAt > 0 -> WorkingClock(group.startedAt, titleStyle)
-                        group.live -> Text(L.chat.stepGroupPill.working, style = titleStyle, maxLines = 1)
+                        group.live -> CodexShimmerText(text = L.chat.stepGroupPill.working, baseColor = CodexAstraViolet, style = titleStyle, maxLines = 1)
                         worked -> Text(L.chat.stepGroupPill.workedElapsed(elapsed(group.endedAt - group.startedAt)), style = titleStyle, maxLines = 1)
                     }
                     Text(
@@ -168,6 +170,13 @@ fun StepGroupPill(group: ChatFeedItem.StepGroup, onToggle: () -> Unit, modifier:
                     .rotate(rotation)
             )
         }
+        if (group.live) {
+            AstraCosmicHairline(
+                mode = "ACTIVE",
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+            )
+        }
+        }
     }
 }
 
@@ -181,7 +190,7 @@ private fun WorkingClock(startedAt: Long, style: TextStyle) {
             delay(1_000L - (now - startedAt).mod(1_000L))
         }
     }
-    Text(L.chat.stepGroupPill.workingElapsed(elapsed(now - startedAt)), style = style, maxLines = 1)
+    CodexShimmerText(text = L.chat.stepGroupPill.workingElapsed(elapsed(now - startedAt)), baseColor = CodexAstraViolet, style = style, maxLines = 1)
 }
 
 /** What the pill says about its steps. */

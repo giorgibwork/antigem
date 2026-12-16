@@ -3,7 +3,10 @@ package ai.antigem.ui.components
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.*
 import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -49,7 +52,7 @@ fun ThinkingAccordion(
 
     val rotation by animateFloatAsState(
         targetValue = if (isExpanded) 90f else 0f,
-        animationSpec = tween(durationMillis = 180),
+        animationSpec = spring(dampingRatio = 0.76f, stiffness = Spring.StiffnessMediumLow),
         label = "thought_chevron_rotation"
     )
 
@@ -102,18 +105,13 @@ fun ThinkingAccordion(
             Spacer(modifier = Modifier.width(6.dp))
 
             if (isStreaming) {
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(ClaudeTerracotta)
-                )
-                Spacer(modifier = Modifier.width(5.dp))
-                Text(
+                CodexBrailleSpinner(color = CodexAstraViolet, fontSize = 13.sp)
+                Spacer(modifier = Modifier.width(6.dp))
+                CodexShimmerText(
                     text = L.components.thinkingAccordion.thinking,
+                    baseColor = CodexAstraViolet,
                     fontSize = 12.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = ClaudeTerracotta
+                    fontWeight = FontWeight.SemiBold
                 )
             } else {
                 val title = if (durationMs != null && durationMs > 0) L.components.thinkingAccordion.thoughtForFormatduration(formatDuration(durationMs)) else L.components.thinkingAccordion.thinkingProcess
@@ -149,21 +147,31 @@ fun ThinkingAccordion(
         // Clean borderless expandable content with subtle left accent line
         AnimatedVisibility(
             visible = isExpanded,
-            enter = expandVertically(),
-            exit = shrinkVertically()
+            enter = expandVertically(spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)) + fadeIn(tween(180)),
+            exit = shrinkVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMedium)) + fadeOut(tween(140))
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(start = 10.dp, top = 4.dp, bottom = 4.dp)
             ) {
-                // Subtle vertical left bar
+                // Subtle vertical left bar (cosmic violet gradient while streaming)
                 Box(
                     modifier = Modifier
                         .width(2.dp)
                         .fillMaxHeight()
                         .clip(RoundedCornerShape(1.dp))
-                        .background(ClaudeTerracotta.copy(alpha = 0.35f))
+                        .background(
+                            if (isStreaming) {
+                                Brush.verticalGradient(
+                                    listOf(CodexAstraViolet, CodexAstraCyan.copy(alpha = 0.72f), CodexAstraViolet.copy(alpha = 0.25f))
+                                )
+                            } else {
+                                Brush.verticalGradient(
+                                    listOf(ClaudeTerracotta.copy(alpha = 0.38f), ClaudeTerracotta.copy(alpha = 0.22f))
+                                )
+                            }
+                        )
                 )
 
                 Spacer(modifier = Modifier.width(10.dp))
