@@ -215,27 +215,18 @@ fun OmegaPersistentStatusRow(
 ) {
     // Codex-style goal progress row (above the composer): spinner + shimmer label + compact elapsed + pause/edit/clear.
     if (state.active) {
-        val goalTransition = rememberInfiniteTransition(label = "goalrow")
-        var goalSpinnerMs by remember { mutableStateOf(0L) }
+        var goalAnimMs by remember { mutableStateOf(0L) }
         LaunchedEffect(state.active) {
             if (state.active) {
                 val start = System.currentTimeMillis()
                 while (true) {
-                    goalSpinnerMs = System.currentTimeMillis() - start
+                    goalAnimMs = System.currentTimeMillis() - start
                     delay(CodexMotion.FRAME_MS)
                 }
             }
         }
-        var goalShimmerMs by remember { mutableStateOf(0L) }
-        LaunchedEffect(state.active) {
-            if (state.active) {
-                val start = System.currentTimeMillis()
-                while (true) {
-                    goalShimmerMs = System.currentTimeMillis() - start
-                    delay(CodexMotion.FRAME_MS)
-                }
-            }
-        }
+        val goalSpinnerMs = goalAnimMs
+        val goalShimmerMs = goalAnimMs
         val goalAccent = when (state.mode) {
             "ACTIVE" -> Color(0xFF22D3EE)
             "SLEEPING" -> Color(0xFFA78BFA)
@@ -243,6 +234,7 @@ fun OmegaPersistentStatusRow(
             "ESCALATED" -> Color(0xFFF43F5E)
             else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
         }
+        Column(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -290,6 +282,11 @@ fun OmegaPersistentStatusRow(
                 Text("clear", fontSize = 11.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f))
             }
+        }
+        AstraCosmicHairline(
+            mode = state.mode,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
+        )
         }
     }
 }
@@ -398,10 +395,10 @@ fun AgyControlsStrip(
         }
         if (persistentChip) {
             val persistentColor = when {
-                persistentState.active && persistentState.mode == "ACTIVE" -> Color(0xFF22D3EE)
+                persistentState.active && persistentState.mode == "ACTIVE" -> AstraVioletBright
                 persistentState.active && persistentState.mode == "SLEEPING" -> Color(0xFFA78BFA)
                 persistentState.active && persistentState.mode == "PAUSED" -> Color(0xFFF59E0B)
-                else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
+                else -> AstraVioletBright.copy(alpha = 0.85f)
             }
             ControlChip(
                 text = OmegaPersistentContract.chipLabel(persistentState, armedMinutes),
@@ -595,8 +592,8 @@ private fun OmegaPersistentDialog(
 ) {
     var goalText by remember { mutableStateOf("") }
     var steerText by remember { mutableStateOf("") }
-    var selectedMinutes by remember { mutableStateOf(240) }
-    var showDetails by remember { mutableStateOf(false) }
+    var selectedMinutes by remember { mutableStateOf(OmegaPersistentContract.DURATION_PRESETS_MIN.last()) }
+    var showDetails by remember { mutableStateOf(!state.active && state.mode == "IDLE") }
     val active = state.active || state.mode != "IDLE"
     val paused = state.mode == "PAUSED"
     // Live clock: the old sheet froze the timer at open time; tick every second while a mission is on.
@@ -654,6 +651,14 @@ private fun OmegaPersistentDialog(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            // GPT-6.3 Astra / Codex-style cosmic starfield Persistent slider card
+            AstraPersistentSliderCard(
+                selectedMinutes = selectedMinutes,
+                onSelectMinutes = { selectedMinutes = it },
+                active = active,
+                mode = state.mode
+            )
+
             // Codex-style primary surface: one plain status line (spinner + shimmer header + dim elapsed).
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
