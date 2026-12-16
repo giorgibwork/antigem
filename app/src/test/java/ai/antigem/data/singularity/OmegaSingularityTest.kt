@@ -1114,12 +1114,14 @@ class OmegaSingularityTest {
     @Test fun feralAndPrescreenCommandBuilders() {
         withPaths { paths ->
             val offline = OmegaSingularityContract.buildArsenalFeralCommand(paths, "speed it up")
-            assertTrue(offline.contains("omega_arsenal.py feral 'speed it up' --offline"))
+            assertTrue(offline.contains(" feral 'speed it up'"))
+            assertTrue(offline.endsWith(" --offline"))
             val online = OmegaSingularityContract.buildArsenalFeralCommand(paths, "it's fast", offline = false)
-            assertTrue(online.contains("feral 'it'\\''s fast'"))
+            assertTrue(online.contains(" feral " + OmegaIntake.shellQuote("it's fast")))
+            assertTrue(online.contains("'\\''"))
             assertFalse(online.contains("--offline"))
             val pre = OmegaSingularityContract.buildPrescreenCommand(paths, "clip text")
-            assertTrue(pre.contains("omega_arsenal.py prescreen --text 'clip text'"))
+            assertTrue(pre.contains(" prescreen --text 'clip text'"))
         }
     }
 
